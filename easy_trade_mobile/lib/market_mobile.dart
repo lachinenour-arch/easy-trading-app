@@ -1,10 +1,12 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class EgyptMarket extends StatefulWidget {
-  const EgyptMarket({super.key});
+  final String panel;
+  const EgyptMarket({super.key, this.panel=''});
   @override
   State<EgyptMarket> createState()=>_MarketState();
 }
@@ -28,7 +30,7 @@ class _MarketState extends State<EgyptMarket> {
       return NavigationDecision.prevent;
     }));
     final html=await rootBundle.loadString('assets/egypt.html');
-    if(mounted) await controller.loadHtmlString(html,baseUrl:'https://easytrade.invalid/');
+    if(mounted) await controller.loadHtmlString(html.replaceFirst('location.hash.slice(1)', jsonEncode(widget.panel)),baseUrl:'https://easytrade.invalid/');
   }
   @override
   Widget build(BuildContext context)=>WebViewWidget(controller:controller);

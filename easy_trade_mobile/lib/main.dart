@@ -110,6 +110,9 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 6;
+  String _chart = '';
+  int _reload = 0;
+  bool _storageOk = true;
   AppSettings _settings = const AppSettings();
   List<Position> _positions = [];
   List<ScannerSetup> _setups = [];
@@ -128,6 +131,8 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _bootstrap() async {
     final s = await EasyTradeApi.loadSettings();
+    try { _positions = await EasyTradeApi.loadLots(); }
+    catch (_) { _storageOk = false; }
 
     if (!mounted) return;
     setState(() {
@@ -151,7 +156,7 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _syncRemote({bool silent = false}) async {
     final version=++_syncVersion;
     final settings=_settings;
-    setState((){_prices={};_syncing=true;_setups=[];_engineOnline=false;_scanStatus='Checking Python server…';});
+    setState((){_syncing=true;if(!silent)_reload++;});
     bool ok=false;
     try {
       if(settings.proxyUrl.isEmpty) throw const FormatException();
@@ -172,13 +177,13 @@ class _HomeShellState extends State<HomeShell> {
     } catch(_){
       if(!mounted||version!=_syncVersion)return;
       setState((){
-        _engineOnline=ok;
+        _engineOnline=ok; _prices={}; _setups=[];
         _scanStatus=ok?'No fresh price feed. Open Markets for EGX.news.':'Feed unavailable. Markets connects directly to EGX.news.';
       });
     } finally {
       if(mounted&&version==_syncVersion){
         setState(()=>_syncing=false);
-        if(!silent)_toast(_scanStatus);
+        if(!silent)_toast(_prices.isNotEmpty?_scanStatus:_index==1?'Refreshing delayed EGX screener':_index==0?'Showing purchase costs. Live quotes unavailable.':'Python feed unavailable');
       }
     }
   }
@@ -193,14 +198,21 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  Future<void> _persist() async {
+    if(!_storageOk){_toast('Storage unavailable. Changes last for this session only.');return;}
+    try {await EasyTradeApi.saveLots(_positions);}
+    catch(_){if(mounted){setState(()=>_storageOk=false);_toast('Unable to save on this device.');}}
+  }
   Future<void> _addPosition(Position p) async {
 
     setState(() => _positions = [p, ..._positions]);
     _toast('Added ${p.symbol}');
+    await _persist();
   }
 
   Future<void> _deletePosition(String id) async {
     setState(() => _positions = _positions.where((e) => e.id != id).toList());
+    await _persist();
   }
 
   void _sendToRiskDesk(ScannerSetup setup) {
@@ -221,16 +233,17 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     final pages = [
-      if (_prices.isEmpty) const SizedBox.shrink() else DeskTab(
+      DeskTab(
+        openChart:(ticker)=>setState((){_chart=ticker;_index=5;}),
         quotes:_prices,
         settings: _settings,
-        positions: [for(final p in _positions) if(_prices.containsKey(p.symbol)) Position.fromJson({...p.toJson(),'currentPrice':_prices[p.symbol]['close']})],
+        positions: [for(final p in _positions) Position.fromJson({...p.toJson(),'currentPrice':_prices[p.symbol]?['close']})],
         engineOnline: false,
         onRefresh: () => _syncRemote(silent: false),
         onAddPosition: _addPosition,
         onDeletePosition: _deletePosition,
       ),
-      if (_prices.isEmpty) const SizedBox.shrink() else ScannerTab(
+      if (_prices.isEmpty) (_index==1 ? EgyptMarket(key:ValueKey('scan-$_reload'),panel:'scanner') : const SizedBox.shrink()) else ScannerTab(
         setups: _setups,
         engineOnline: _engineOnline,
         onRefresh: () => _syncRemote(silent: false),
@@ -247,12 +260,12 @@ class _HomeShellState extends State<HomeShell> {
         onSaved: (updated) async {
           await EasyTradeApi.saveSettings(updated);
           if (!mounted) return;
-          setState(() { _settings = updated; _positions=[]; });
+          setState(() { _settings = updated; _prices={}; _setups=[]; });
           _toast('Settings saved');
           await _syncRemote(silent: false);
         },
       ),
-      if (_index == 5) const EgyptMarket() else const SizedBox.shrink(),
+      if (_index == 5) EgyptMarket(key: ValueKey(_chart),panel:_chart) else const SizedBox.shrink(),
       if (_index == 6) const OnlineMarket() else const SizedBox.shrink(),
     ];
 
@@ -278,7 +291,7 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         actions: [
-          if (_index == 6) TextButton.icon(onPressed:()=>launchUrl(Uri.parse('https://www.egx.news/en'),mode:LaunchMode.externalApplication),icon:const Icon(Icons.open_in_new,size:16),label:const Text('EGX.news')) else if (_index == 5)
+          if (_index == 6) TextButton.icon(onPressed:()=>launchUrl(Uri.parse('https://www.egx.news/en'),mode:LaunchMode.externalApplication),icon:const Icon(Icons.open_in_new,size:16),label:const Text('EGX.news')) else if (_index == 1 && _prices.isEmpty) TextButton(onPressed:()=>launchUrl(Uri.parse("https://www.tradingview.com/markets/stocks-egypt/market-movers-all-stocks/"),mode:LaunchMode.externalApplication),child:const Text("All stocks ↗")) else if (_index == 0 && _prices.isEmpty) const Padding(padding:EdgeInsets.only(right:16),child:Text("EGP")) else if (_index == 5)
             const Padding(padding: EdgeInsets.only(right: 16),child: Text('EGX  /  DELAYED',style: TextStyle(color: Palette.rose,fontSize:11,fontWeight:FontWeight.bold)))
           else Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -351,13 +364,12 @@ class _HomeShellState extends State<HomeShell> {
         if (_index < 2) Material(
           color: Palette.surfaceAlt,
           child: ListTile(
-            leading: Icon(_engineOnline ? Icons.cloud_done_outlined : Icons.science_outlined,
-              color: _engineOnline ? Palette.accent : Palette.notice),
-            title: Text(_index==0?'Portfolio · this session':'Python scanner'),
-            subtitle: Text(_scanStatus),
+            leading: Icon(_index==0 ? Icons.account_balance_wallet_outlined : Icons.radar,color:Palette.rose),
+            title: Text(_index==0?'Portfolio':_prices.isEmpty?'EGX stock screener':'Python scanner'),
+            subtitle: Text(_index==0&&!_storageOk?'Storage unavailable · session only':_prices.isNotEmpty?_scanStatus:
+              _index==0?'Holdings saved on this device · tap a ticker for its chart':'TradingView · delayed quotes · custom signals unavailable'),
             trailing: IconButton(tooltip: 'Refresh data', icon: const Icon(Icons.refresh), onPressed: _syncing ? null : () => _syncRemote()),
           )),
-        if(_index<2 && _prices.isEmpty && !_syncing) TextButton(onPressed:()=>setState(()=>_index=6),child:const Text('Open online markets')),
         Expanded(child: IndexedStack(index: _index, children: pages)),
           ]),
         ))),
@@ -409,6 +421,7 @@ class _HomeShellState extends State<HomeShell> {
 // TAB 1: DESK (Portfolio / Positions)
 // ---------------------------------------------------------------------------
 class DeskTab extends StatelessWidget {
+  final ValueChanged<String> openChart;
   final Map<String,dynamic> quotes;
   final AppSettings settings;
   final List<Position> positions;
@@ -418,6 +431,7 @@ class DeskTab extends StatelessWidget {
   final Future<void> Function(String) onDeletePosition;
 
   const DeskTab({
+    required this.openChart,
     required this.quotes,
     super.key,
     required this.settings,
@@ -430,7 +444,7 @@ class DeskTab extends StatelessWidget {
 
   void _openNewPositionSheet(BuildContext context) {
     final symCtrl = TextEditingController();
-    final sharesCtrl = TextEditingController(text: '100');
+    final sharesCtrl = TextEditingController();
     final entryCtrl = TextEditingController();
 
     final stopCtrl = TextEditingController();
@@ -536,8 +550,7 @@ class DeskTab extends StatelessWidget {
                     final shares = int.tryParse(sharesCtrl.text) ?? 0;
                     final entry = double.tryParse(entryCtrl.text) ?? 0;
                     final last=(quotes[sym]?['close'] as num?)?.toDouble();
-                    if(last==null){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No quote for this symbol.')));return;}
-                    if (sym.isEmpty || shares <= 0 || !positive(entryCtrl.text) ||
+                    if (!RegExp(r'^[A-Z][A-Z0-9._]{0,17}$').hasMatch(sym) || shares <= 0 || !positive(entryCtrl.text) ||
                         [stopCtrl,targetCtrl].any((field)=>field.text.isNotEmpty && !positive(field.text))) {
                       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Check the symbol, quantity and prices.')));
                       return;
@@ -548,7 +561,7 @@ class DeskTab extends StatelessWidget {
                       name: sym,
                       shares: shares,
                       entryPrice: entry,
-                      currentPrice: last,
+                      currentPrice: last ?? 0,
                       stopLoss: double.tryParse(stopCtrl.text) ?? entry * 0.96,
                       takeProfit:
                           double.tryParse(targetCtrl.text) ?? entry * 1.08,
@@ -569,7 +582,8 @@ class DeskTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final deployed = positions.fold<double>(0, (s, p) => s + p.marketValue);
+    final complete=positions.isNotEmpty && positions.every((p)=>quotes.containsKey(p.symbol));
+    final deployed = positions.fold<double>(0, (s, p) => s + (complete?p.marketValue:p.costBasis));
     final pnl = positions.fold<double>(0, (s, p) => s + p.unrealizedPnl);
     final cost = positions.fold<double>(0, (s, p) => s + p.costBasis);
     final pnlPct = cost > 0 ? (pnl / cost) * 100 : 0.0;
@@ -590,8 +604,8 @@ class DeskTab extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'DEPLOYED EXPOSURE',
+                    Text(
+                      complete?'MARKET VALUE':'TOTAL COST',
                       style: TextStyle(
                         fontSize: 11,
                         color: Palette.muted,
@@ -625,9 +639,9 @@ class DeskTab extends StatelessWidget {
                   children: [
                     _MiniKpi(
                       label: 'Unrealized P&L',
-                      value:
+                      value: !complete?'Unavailable':
                           '${pnl >= 0 ? '+' : ''}${pnl.toStringAsFixed(2)} (${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}%)',
-                      color: pnl >= 0 ? Palette.accent : Palette.loss,
+                      color: !complete ? Palette.muted : pnl >= 0 ? Palette.accent : Palette.loss,
                     ),
                     const SizedBox(width: 12),
                     _MiniKpi(
@@ -641,7 +655,7 @@ class DeskTab extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          if (!engineOnline)
+          if (!complete)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               margin: const EdgeInsets.only(bottom: 12),
@@ -656,7 +670,7 @@ class DeskTab extends StatelessWidget {
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Only positions with current quotes are shown. No orders are placed.',
+                      'Total cost uses your entry prices. Market value and P&L need a current quote for every holding.',
                       style: TextStyle(fontSize: 12, color: Palette.text),
                     ),
                   ),
@@ -671,13 +685,14 @@ class DeskTab extends StatelessWidget {
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
               TextButton.icon(
-                onPressed: engineOnline ? null : () => _openNewPositionSheet(context),
+                onPressed: () => _openNewPositionSheet(context),
                 icon: const Icon(Icons.add, size: 18),
-                label: const Text('Add Trade'),
+                label: const Text('Add holding'),
               ),
             ],
           ),
           const SizedBox(height: 4),
+          if(positions.isEmpty) const Padding(padding:EdgeInsets.symmetric(vertical:18),child:Text('Add your first holding with its ticker, share count and entry price. No orders are sent.')),
           ...positions.map(
             (p) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -687,29 +702,14 @@ class DeskTab extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 9, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: Palette.surfaceAlt,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Palette.border),
-                          ),
-                          child: Text(
-                            p.symbol,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
+                        Flexible(child:TextButton(onPressed:()=>openChart(p.symbol),child:Text(p.symbol,maxLines:1,overflow:TextOverflow.ellipsis))),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                p.name,
+                                'Cost ${p.costBasis.toStringAsFixed(2)} EGP',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -723,7 +723,7 @@ class DeskTab extends StatelessWidget {
                             ],
                           ),
                         ),
-                        Column(
+                        if(quotes.containsKey(p.symbol)) Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
@@ -763,7 +763,7 @@ class DeskTab extends StatelessWidget {
                       children: [
                         _LevelPill('Entry', p.entryPrice.toStringAsFixed(2),
                             Palette.text),
-                        _LevelPill('Last', p.currentPrice.toStringAsFixed(2),
+                        _LevelPill('Last', quotes.containsKey(p.symbol)?p.currentPrice.toStringAsFixed(2):'—',
                             Palette.info),
                         _LevelPill('Stop', p.stopLoss.toStringAsFixed(2),
                             Palette.loss),
@@ -846,6 +846,7 @@ class _ScannerTabState extends State<ScannerTab> {
             ),
           ),
           const SizedBox(height: 12),
+          if(visible.isEmpty) const Text('No matching signals in the current scan.'),
           ...visible.map(
             (s) => Padding(
               padding: const EdgeInsets.only(bottom: 10),

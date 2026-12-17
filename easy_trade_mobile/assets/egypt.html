@@ -9,6 +9,8 @@ nav{margin:12px 0}nav button{flex:1;font-weight:600;padding:9px 4px}#favorites{d
 #pane{height:clamp(445px,66vh,850px);margin:8px 0 14px;background:#131722;border:1px solid #522b5b;border-radius:12px;overflow:hidden}
 .tradingview-widget-container{height:100%;width:100%}.tradingview-widget-container__widget{height:calc(100% - 32px);width:100%}.tradingview-widget-copyright{font-size:12px;padding:6px 10px}
 footer{gap:16px;font-size:13px}#msg{color:#fbe4d8;line-height:1.5}#msg:empty{display:none}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #fbe4d8}
+body.scan header,body.scan form,body.scan #favorites,body.scan nav,body.scan .line,body.scan main>p:first-of-type{display:none}
+body.scan main{padding:4px}body.scan #pane{height:calc(100dvh - 22px);min-height:320px;margin-top:2px}
 </style></head><body><main>
 <header><h1>Egyptian Exchange</h1><small>EGX · Delayed data</small></header>
 <p>TradingView market data • Cairo time • Separately sourced charts</p>
@@ -26,6 +28,9 @@ footer{gap:16px;font-size:13px}#msg{color:#fbe4d8;line-height:1.5}#msg:empty{dis
 const el=id=>document.getElementById(id),valid=s=>typeof s==='string'&&/^[A-Z0-9._]{1,18}$/.test(s);
 let favorites=['EGX30','COMI','TMGH','SWDY','ABUK','HRHO','EAST','ETEL'],sym='EGX30',tab='chart',lang='en',generation=0;
 try{let saved=JSON.parse(localStorage.getItem('et-egx-list'));if(Array.isArray(saved))favorites=saved.filter(valid).slice(0,25)}catch{}
+const panel=location.hash.slice(1);
+if(panel==='scanner'){tab='stocks';document.body.classList.add('scan')}
+else if(valid(panel))sym=panel;
 function select(s){sym=s;tab=tab==='news'?'news':'chart';render()}
 function render(){
 let gen=++generation;el('msg').textContent='';el('ticker').value=sym;

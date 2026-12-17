@@ -15,6 +15,17 @@ class EasyTradeApi {
   static const _kWaived = 'et_waived';
 
 
+  // Keep user-entered lots separate from legacy examples and never persist a quote.
+  static const _lots = 'et_portfolio_v2';
+  static Future<List<Position>> loadLots() async {
+    final raw = await _prefs.getString(_lots);
+    if (raw == null) return [];
+    return (jsonDecode(raw) as List).map((v) => Position.fromJson(v as Map<String,dynamic>)).toList();
+  }
+
+  static Future<void> saveLots(List<Position> lots) =>
+    _prefs.setString(_lots, jsonEncode(lots.map((p) => p.toJson()..remove('currentPrice')).toList()));
+
   static Future<AppSettings> loadSettings() async {
     final proxy = await _prefs.getString(_kProxy);
     final token = kIsWeb ? null : await _prefs.getString(_kToken);
