@@ -74,6 +74,6 @@ class _AssistantPanelState extends State<AssistantPanel> with AutomaticKeepAlive
           if(error!=null) Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
           TextField(controller:input,enabled:!busy,maxLength:1500,minLines:1,maxLines:4,
             decoration:InputDecoration(labelText:'Ask a question',suffixIcon:IconButton(tooltip:'Send',onPressed:busy?null:send,icon:Icon(Icons.arrow_circle_up,color:accent,size:32)))),
-        ]))));
+        ])));
   }
 }
