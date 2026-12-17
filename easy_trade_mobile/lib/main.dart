@@ -5,6 +5,8 @@ import 'package:image_picker/image_picker.dart';
 import 'api_service.dart';
 import 'fees.dart';
 import 'models.dart';
+import 'guard.dart';
+import 'assistant.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,9 +19,9 @@ class Palette {
   static const surfaceAlt = Color(0xFF172032);
   static const border = Color(0xFF1F2B3E);
   static const text = Color(0xFFF1F5F9);
-  static const muted = Color(0xFF94A3B8);
-  static const emerald = Color(0xFF10B981);
-  static const crimson = Color(0xFFEF4444);
+  static const muted = Color(0xFFADBFD2);
+  static const emerald = Color(0xFF48E5B0);
+  static const crimson = Color(0xFFFF818B);
   static const amber = Color(0xFFF59E0B);
   static const cyan = Color(0xFF38BDF8);
 }
@@ -126,38 +128,37 @@ class _HomeShellState extends State<HomeShell> {
     });
     await _syncRemote(silent: true);
   }
+  int _syncVersion = 0;
+  bool _syncing = false;
 
   Future<void> _syncRemote({bool silent = false}) async {
+    final version = ++_syncVersion;
+    final settings = _settings;
+    setState(() => _syncing = true);
     try {
-      final health = await EasyTradeApi.checkHealth(_settings);
-      final online = health['status'] == 'ok';
-      List<Position>? remotePos;
-      List<ScannerSetup>? remoteScan;
-      try {
-        remotePos = await EasyTradeApi.fetchPositions(_settings);
-      } catch (_) {}
-      try {
-        remoteScan = await EasyTradeApi.fetchScans(_settings);
-      } catch (_) {}
-      if (!mounted) return;
+      final health = await EasyTradeApi.checkHealth(settings);
+      if (!engineReady(health)) throw const FormatException();
+      final positions = await EasyTradeApi.fetchPositions(settings);
+      final scans = await EasyTradeApi.fetchScans(settings);
+      if (!mounted || version != _syncVersion) return;
       setState(() {
-        _engineOnline = online;
-        if (remotePos != null && remotePos.isNotEmpty) {
-          _positions = remotePos;
-        }
-        if (remoteScan != null && remoteScan.isNotEmpty) {
-          _setups = remoteScan;
-        }
+        _positions = positions;
+        _setups = scans;
+        _engineOnline = true;
       });
-      if (!silent) {
-        _toast('Synced with Easy Trade backend');
-      }
+      if (!silent) _toast('Positions and scanner updated');
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _engineOnline = false);
-      if (!silent) {
-        _toast('Backend unreachable — staying in Sandbox Mode');
-      }
+      if (!mounted || version != _syncVersion) return;
+      final local = await EasyTradeApi.loadLocalPositions();
+      if (!mounted || version != _syncVersion) return;
+      setState(() {
+        _positions = local;
+        _setups = EasyTradeApi.sandboxSetups();
+        _engineOnline = false;
+      });
+      if (!silent) _toast('Sync failed. Showing local sandbox data.');
+    } finally {
+      if (mounted && version == _syncVersion) setState(() => _syncing = false);
     }
   }
 
@@ -172,6 +173,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _addPosition(Position p) async {
+    if (_engineOnline) return;
     setState(() => _positions = [p, ..._positions]);
     await EasyTradeApi.saveLocalPositions(_positions);
     _toast('Added ${p.symbol}');
@@ -230,10 +232,14 @@ class _HomeShellState extends State<HomeShell> {
           await _syncRemote(silent: false);
         },
         onResetSandbox: () async {
+
           final demo = EasyTradeApi.sandboxPositions();
           await EasyTradeApi.saveLocalPositions(demo);
           if (!mounted) return;
           setState(() {
+            ++_syncVersion;
+            _engineOnline = false;
+            _syncing = false;
             _positions = demo;
             _setups = EasyTradeApi.sandboxSetups();
           });
@@ -300,7 +306,7 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      _engineOnline ? 'LIVE :8080' : 'SANDBOX',
+                      _syncing ? 'SYNCING' : _engineOnline ? 'ENGINE' : 'SANDBOX',
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
@@ -315,7 +321,19 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ],
       ),
-      body: IndexedStack(index: _index, children: pages),
+      body: SafeArea(child: Column(children: [
+        if (_syncing) const LinearProgressIndicator(minHeight: 2),
+        if (_index < 2) Material(
+          color: Palette.surfaceAlt,
+          child: ListTile(
+            leading: Icon(_engineOnline ? Icons.cloud_done_outlined : Icons.science_outlined,
+              color: _engineOnline ? Palette.emerald : Palette.amber),
+            title: Text(_engineOnline ? 'Engine snapshot' : 'Practice workspace'),
+            subtitle: Text(_engineOnline ? 'Read only • Pull down to refresh' : 'Local data and sample setups'),
+            trailing: IconButton(tooltip: 'Refresh data', icon: const Icon(Icons.refresh), onPressed: _syncing ? null : () => _syncRemote()),
+          )),
+        Expanded(child: IndexedStack(index: _index, children: pages)),
+      ])),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           border: Border(top: BorderSide(color: Palette.border, width: 0.8)),
@@ -342,7 +360,7 @@ class _HomeShellState extends State<HomeShell> {
             NavigationDestination(
               icon: Icon(Icons.document_scanner_outlined),
               selectedIcon: Icon(Icons.document_scanner_rounded),
-              label: 'Vision',
+              label: 'AI Chat',
             ),
             NavigationDestination(
               icon: Icon(Icons.tune_outlined),
@@ -495,7 +513,11 @@ class DeskTab extends StatelessWidget {
                     final shares = int.tryParse(sharesCtrl.text) ?? 0;
                     final entry = double.tryParse(entryCtrl.text) ?? 0;
                     final last = double.tryParse(currentCtrl.text) ?? entry;
-                    if (sym.isEmpty || shares <= 0 || entry <= 0) return;
+                    if (sym.isEmpty || shares <= 0 || !positive(entryCtrl.text) ||
+                        [currentCtrl,stopCtrl,targetCtrl].any((field)=>field.text.isNotEmpty && !positive(field.text))) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Check the symbol, quantity and prices.')));
+                      return;
+                    }
                     onAddPosition(Position(
                       id: DateTime.now().millisecondsSinceEpoch.toString(),
                       symbol: sym,
@@ -625,7 +647,7 @@ class DeskTab extends StatelessWidget {
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
               TextButton.icon(
-                onPressed: () => _openNewPositionSheet(context),
+                onPressed: engineOnline ? null : () => _openNewPositionSheet(context),
                 icon: const Icon(Icons.add, size: 18),
                 label: const Text('Add Trade'),
               ),
@@ -707,7 +729,7 @@ class DeskTab extends StatelessWidget {
                           icon: const Icon(Icons.close,
                               size: 16, color: Palette.muted),
                           tooltip: 'Remove',
-                          onPressed: () => onDeletePosition(p.id),
+                          onPressed: engineOnline ? null : () => onDeletePosition(p.id),
                         ),
                       ],
                     ),
@@ -917,14 +939,19 @@ class _FeeRiskTabState extends State<FeeRiskTab> {
   @override
   void initState() {
     super.initState();
-    _equityCtrl.text = widget.settings.accountEquity.toStringAsFixed(0);
-    _riskPctCtrl.text = widget.settings.defaultRiskPct.toStringAsFixed(1);
+    _equityCtrl.text = widget.settings.accountEquity.toString();
+    _riskPctCtrl.text = widget.settings.defaultRiskPct.toString();
     _waived = widget.settings.traderPlanWaived;
   }
 
   @override
   void didUpdateWidget(covariant FeeRiskTab oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.settings != widget.settings) {
+      _equityCtrl.text = widget.settings.accountEquity.toString();
+      _riskPctCtrl.text = widget.settings.defaultRiskPct.toString();
+      _waived = widget.settings.traderPlanWaived;
+    }
     final setup = widget.handoffSetup;
     if (setup != null) {
       _entryCtrl.text = setup.entry.toStringAsFixed(2);
@@ -957,21 +984,23 @@ class _FeeRiskTabState extends State<FeeRiskTab> {
 
   @override
   Widget build(BuildContext context) {
+    final valid = validPlan(_equityCtrl.text, _riskPctCtrl.text, _entryCtrl.text, _stopCtrl.text, _targetCtrl.text, _txCountCtrl.text);
+    final feesOk = positive(_orderValueCtrl.text) && fills(_txCountCtrl.text);
     final val = double.tryParse(_orderValueCtrl.text) ?? 0;
     final tx = int.tryParse(_txCountCtrl.text) ?? 1;
-    final fee = EgxFeeBreakdown.calculate(
+    final fee = !feesOk ? null : EgxFeeBreakdown.calculate(
       orderValue: val,
       isSameDayT0: _isT0,
       brokerageWaived: _waived,
       transactions: tx,
     );
 
-    final plan = RiskPlan.compute(
-      accountEquity: double.tryParse(_equityCtrl.text) ?? 50000,
-      riskPct: double.tryParse(_riskPctCtrl.text) ?? 1.5,
-      entry: double.tryParse(_entryCtrl.text) ?? 0,
-      stopLoss: double.tryParse(_stopCtrl.text) ?? 0,
-      target: double.tryParse(_targetCtrl.text) ?? 0,
+    final plan = !valid ? null : RiskPlan.compute(
+      accountEquity: double.parse(_equityCtrl.text),
+      riskPct: double.parse(_riskPctCtrl.text),
+      entry: double.parse(_entryCtrl.text),
+      stopLoss: double.parse(_stopCtrl.text),
+      target: double.parse(_targetCtrl.text),
       isSameDayT0: _isT0,
       brokerageWaived: _waived,
       transactions: tx,
@@ -1041,6 +1070,7 @@ class _FeeRiskTabState extends State<FeeRiskTab> {
                 onChanged: (v) => setState(() => _waived = v),
               ),
               const Divider(color: Palette.border),
+              if (fee == null) const Text('Enter a positive order value and whole fill count.', style: TextStyle(color: Palette.amber)) else ...[
               _FeeRow('Brokerage fixed (2 EGP)', fee.fixedBrokerage),
               _FeeRow('Brokerage variable (0.1%)', fee.variableBrokerage),
               _FeeRow('EGX fee (0.01%)', fee.egxFee),
@@ -1081,6 +1111,7 @@ class _FeeRiskTabState extends State<FeeRiskTab> {
                         const TextStyle(fontSize: 11.5, color: Palette.amber),
                   ),
                 ),
+              ],
             ],
           ),
         ),
@@ -1153,6 +1184,7 @@ class _FeeRiskTabState extends State<FeeRiskTab> {
                 ],
               ),
               const Divider(color: Palette.border, height: 22),
+              if (plan == null) const Text('Enter positive equity, risk up to 100% and a valid fill count. For a long position use stop < entry < target.', style: TextStyle(color: Palette.amber)) else ...[
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -1178,6 +1210,7 @@ class _FeeRiskTabState extends State<FeeRiskTab> {
                   color: Palette.emerald),
               _FeeRow('Break-even exit price', plan.breakevenPrice,
                   color: Palette.cyan),
+              ],
             ],
           ),
         ),
@@ -1207,8 +1240,15 @@ class _VisionTabState extends State<VisionTab> {
   String? _error;
 
   Future<void> _pick(ImageSource source) async {
-    final file = await _picker.pickImage(source: source, imageQuality: 85);
-    if (file == null) return;
+    if (_analyzing) return;
+    XFile? file;
+    try {
+      file = await _picker.pickImage(source: source, imageQuality: 85);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Check camera or gallery permissions.');
+      return;
+    }
+    if (!mounted || file == null) return;
     setState(() {
       _image = file;
       _result = null;
@@ -1251,17 +1291,23 @@ class _VisionTabState extends State<VisionTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
       children: [
+        AssistantPanel(
+          key: ValueKey((widget.settings,_image?.path,_result)),
+          settings: widget.settings,
+          summary: _result?['source'] == 'gemini' ? _result!['summary'].toString() : '',
+        ),
+        const SizedBox(height: 16),
         _Box(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'Chart Vision Bridge',
+                'Chart review',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
               const Text(
-                'Pick a Thndr chart screenshot and send it to your local Python AI proxy for SMC / structure analysis.',
+                'Crop out account details. Analyze sends the screenshot and notes through your proxy to Gemini.',
                 style: TextStyle(fontSize: 12.5, color: Palette.muted),
               ),
               const SizedBox(height: 12),
@@ -1270,8 +1316,8 @@ class _VisionTabState extends State<VisionTab> {
                   borderRadius: BorderRadius.circular(10),
                   child: Image.file(
                     File(_image!.path),
-                    height: 200,
-                    fit: BoxFit.cover,
+                    height: 260,
+                    fit: BoxFit.contain,
                   ),
                 )
               else
@@ -1301,7 +1347,7 @@ class _VisionTabState extends State<VisionTab> {
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () => _pick(ImageSource.gallery),
+                      onPressed: _analyzing ? null : () => _pick(ImageSource.gallery),
                       icon: const Icon(Icons.photo_library_outlined, size: 17),
                       label: const Text('Gallery'),
                     ),
@@ -1309,7 +1355,7 @@ class _VisionTabState extends State<VisionTab> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () => _pick(ImageSource.camera),
+                      onPressed: _analyzing ? null : () => _pick(ImageSource.camera),
                       icon: const Icon(Icons.camera_alt_outlined, size: 17),
                       label: const Text('Camera'),
                     ),
@@ -1426,9 +1472,9 @@ class _SettingsTabState extends State<SettingsTab> {
     _cppCtrl = TextEditingController(text: widget.settings.cppEngineUrl);
     _tokenCtrl = TextEditingController(text: widget.settings.apiToken);
     _equityCtrl = TextEditingController(
-        text: widget.settings.accountEquity.toStringAsFixed(0));
+        text: widget.settings.accountEquity.toString());
     _riskCtrl = TextEditingController(
-        text: widget.settings.defaultRiskPct.toStringAsFixed(1));
+        text: widget.settings.defaultRiskPct.toString());
     _waived = widget.settings.traderPlanWaived;
   }
 
@@ -1518,13 +1564,17 @@ class _SettingsTabState extends State<SettingsTab> {
               const SizedBox(height: 10),
               FilledButton.icon(
                 onPressed: () {
+                  if (!validBudget(_equityCtrl.text, _riskCtrl.text)) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter positive equity and risk above 0% and up to 100%.')));
+                    return;
+                  }
                   widget.onSaved(AppSettings(
                     proxyUrl: _proxyCtrl.text.trim(),
                     cppEngineUrl: _cppCtrl.text.trim(),
                     apiToken: _tokenCtrl.text.trim(),
                     accountEquity:
-                        double.tryParse(_equityCtrl.text) ?? 50000.0,
-                    defaultRiskPct: double.tryParse(_riskCtrl.text) ?? 1.5,
+                        double.parse(_equityCtrl.text),
+                    defaultRiskPct: double.parse(_riskCtrl.text),
                     traderPlanWaived: _waived,
                   ));
                 },

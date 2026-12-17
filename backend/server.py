@@ -18,7 +18,9 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from typing import Literal
+from assistant_logic import engine_payload, chat_payload
 
 CPP_ENGINE_URL = os.getenv("CPP_ENGINE_URL", "http://127.0.0.1:8080").rstrip("/")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
@@ -169,7 +171,7 @@ async def get_positions(authorization: str | None = Header(default=None)):
         async with httpx.AsyncClient(timeout=2.5) as client:
             r = await client.get(f"{CPP_ENGINE_URL}/api/positions")
             if r.status_code == 200:
-                return r.json()
+                return engine_payload(r.json(), "positions")
     except Exception:
         pass
     return {"source": "sandbox", "positions": SANDBOX_POSITIONS}
@@ -182,7 +184,7 @@ async def get_scans(authorization: str | None = Header(default=None)):
         async with httpx.AsyncClient(timeout=2.5) as client:
             r = await client.get(f"{CPP_ENGINE_URL}/api/scan")
             if r.status_code == 200:
-                return r.json()
+                return engine_payload(r.json(), "setups")
     except Exception:
         pass
     return {"source": "sandbox", "setups": SANDBOX_SCANS}
@@ -197,7 +199,14 @@ async def analyze_vision(
 ):
     _check_auth(authorization)
     raw = await image.read()
-    mime = image.content_type or "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        mime = "image/jpeg"
+    elif raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime = "image/png"
+    elif raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+        mime = "image/webp"
+    else:
+        raise HTTPException(415, "Choose a PNG, JPEG or WebP chart")
     if not GEMINI_API_KEY:
         return {
             "source": "unconfigured",
@@ -230,9 +239,9 @@ async def analyze_vision(
     }
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
     async with httpx.AsyncClient(timeout=30.0) as client:
-        r = await client.post(url, params={"key": GEMINI_API_KEY}, json=payload)
+        r = await client.post(url, headers={"x-goog-api-key": GEMINI_API_KEY}, json=payload)
         if r.status_code != 200:
-            raise HTTPException(status_code=r.status_code, detail=r.text[:400])
+            raise HTTPException(status_code=r.status_code, detail="Chart provider unavailable")
         data = r.json()
         text = (
             data.get("candidates", [{}])[0]
@@ -241,3 +250,36 @@ async def analyze_vision(
             .get("text", "No text returned.")
         )
         return {"source": "gemini", "model": GEMINI_MODEL, "summary": text}
+
+
+class Turn(BaseModel):
+    role: Literal["user", "model"]
+    text: str = Field(min_length=1, max_length=16000)
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1500)
+    summary: str = Field(default="", max_length=32000)
+    history: list[Turn] = Field(default_factory=list, max_length=12)
+
+
+@app.post("/api/chat")
+async def chat(req: ChatRequest, authorization: str | None = Header(default=None)):
+    _check_auth(authorization)
+    if not GEMINI_API_KEY:
+        raise HTTPException(503, "Chat is not configured")
+    if not req.question.strip():
+        raise HTTPException(422, "Enter a question")
+    payload = chat_payload(req.question, req.summary, req.history)
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+    try:
+        async with httpx.AsyncClient(timeout=35) as client:
+            response = await client.post(url, headers={"x-goog-api-key": GEMINI_API_KEY}, json=payload)
+            response.raise_for_status()
+            parts = response.json()["candidates"][0]["content"]["parts"]
+            reply = "\n".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+            if not reply:
+                raise ValueError()
+            return {"reply": reply[:16000]}
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+        raise HTTPException(502, "Chat provider unavailable") from None
