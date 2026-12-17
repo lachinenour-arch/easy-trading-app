@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'guard.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -18,7 +19,7 @@ class EasyTradeApi {
   static Future<AppSettings> loadSettings() async {
     final proxy = await _prefs.getString(_kProxy);
     final cpp = await _prefs.getString(_kCpp);
-    final token = await _prefs.getString(_kToken);
+    final token = kIsWeb ? null : await _prefs.getString(_kToken);
     final equity = await _prefs.getDouble(_kEquity);
     final riskPct = await _prefs.getDouble(_kRiskPct);
     final waived = await _prefs.getBool(_kWaived);
@@ -35,7 +36,7 @@ class EasyTradeApi {
   static Future<void> saveSettings(AppSettings s) async {
     await _prefs.setString(_kProxy, s.proxyUrl.trim());
     await _prefs.setString(_kCpp, s.cppEngineUrl.trim());
-    await _prefs.setString(_kToken, s.apiToken.trim());
+    if (!kIsWeb) await _prefs.setString(_kToken, s.apiToken.trim());
     await _prefs.setDouble(_kEquity, s.accountEquity);
     await _prefs.setDouble(_kRiskPct, s.defaultRiskPct);
     await _prefs.setBool(_kWaived, s.traderPlanWaived);
@@ -198,7 +199,7 @@ class EasyTradeApi {
 
   static Future<Map<String, dynamic>> analyzeChartImage({
     required AppSettings settings,
-    required String filePath,
+    required List<int> imageBytes,
     required String timeframe,
     required String notes,
   }) async {
@@ -210,7 +211,7 @@ class EasyTradeApi {
     }
     req.fields['timeframe'] = timeframe;
     req.fields['notes'] = notes;
-    req.files.add(await http.MultipartFile.fromPath('image', filePath));
+    req.files.add(http.MultipartFile.fromBytes('image', imageBytes, filename: 'chart'));
 
     final streamed = await req.send().timeout(const Duration(seconds: 30));
     final body = await streamed.stream.bytesToString();

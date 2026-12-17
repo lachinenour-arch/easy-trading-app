@@ -1,7 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:easy_trade/guard.dart';
+import 'package:easy_trade/main.dart' show EasyTradeApp;
 
 void main(){
+  test('application entry point compiles', () {
+    expect(const EasyTradeApp(), isA<EasyTradeApp>());
+  });
   test('proxy alone is insufficient',(){
     expect(engineReady({'status':'ok','cpp_engine_online':false}),isFalse);
     expect(engineReady({'status':'ok','cpp_engine_online':true}),isTrue);
