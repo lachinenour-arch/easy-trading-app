@@ -256,16 +256,10 @@ class _HomeShellState extends State<HomeShell> {
       appBar: AppBar(
         title: Row(
           children: [
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                color: const Color(0xFF522B5B),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Palette.accent, width: 1),
-              ),
-              child: const Icon(Icons.candlestick_chart_rounded,
-                  size: 17, color: Palette.accent),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset('assets/icon/icon.png',
+                  width: 36, height: 36, excludeFromSemantics: true),
             ),
             const SizedBox(width: 10),
             const Text(
