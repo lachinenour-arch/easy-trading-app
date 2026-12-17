@@ -6,6 +6,27 @@ on:
     branches: [ main, upgrade/easy-trade-assistant ]
 
 jobs:
+  build-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: easy_trade_mobile
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web --release
+      - name: Support hosting at any path
+        run: sed -i 's|<base href="/">|<base href="./">|' build/web/index.html
+      - uses: actions/upload-artifact@v7
+        with:
+          name: easy-trade-web
+          path: easy_trade_mobile/build/web/
+          if-no-files-found: error
+
   build-android:
     runs-on: ubuntu-latest
     defaults:

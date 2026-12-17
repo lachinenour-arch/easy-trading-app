@@ -1,3 +1,4 @@
+import 'palette.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -52,7 +53,7 @@ class _AssistantPanelState extends State<AssistantPanel> with AutomaticKeepAlive
     super.build(context);
     final accent=Theme.of(context).colorScheme.primary;
     return DecoratedBox(decoration:BoxDecoration(
-      gradient:const LinearGradient(colors:[Color(0xff123734),Color(0xff111827)],begin:Alignment.topLeft,end:Alignment.bottomRight),
+      gradient:const LinearGradient(colors:[Palette.surfaceAlt,Palette.surface],begin:Alignment.topLeft,end:Alignment.bottomRight),
       borderRadius:BorderRadius.circular(22)),
       child:Padding(padding:const EdgeInsets.all(16),child:Column(
         crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -67,7 +68,7 @@ class _AssistantPanelState extends State<AssistantPanel> with AutomaticKeepAlive
               ActionChip(label:Text(q),onPressed:busy?null:(){input.text=q;})]),
           for(final msg in messages) Container(
             margin:const EdgeInsets.only(top:10),padding:const EdgeInsets.all(12),
-            decoration:BoxDecoration(color:msg['role']=='user'?const Color(0xff20534a):const Color(0xff111827),borderRadius:BorderRadius.circular(14)),
+            decoration:BoxDecoration(color:msg['role']=='user'?Palette.surfaceAlt:Palette.bg,borderRadius:BorderRadius.circular(14)),
             child:SelectableText((msg['role']=='user'?'You  •  ':'AI  •  ')+msg['text']!,style:const TextStyle(height:1.45))),
           const SizedBox(height:12),
           if(busy)const LinearProgressIndicator(),

@@ -1,4 +1,5 @@
-import 'dart:io';
+import 'dart:typed_data';
+import 'palette.dart';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,19 +12,6 @@ import 'assistant.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const EasyTradeApp());
-}
-
-class Palette {
-  static const bg = Color(0xFF090D14);
-  static const surface = Color(0xFF111827);
-  static const surfaceAlt = Color(0xFF172032);
-  static const border = Color(0xFF1F2B3E);
-  static const text = Color(0xFFF1F5F9);
-  static const muted = Color(0xFFADBFD2);
-  static const emerald = Color(0xFF48E5B0);
-  static const crimson = Color(0xFFFF818B);
-  static const amber = Color(0xFFF59E0B);
-  static const cyan = Color(0xFF38BDF8);
 }
 
 const _tabNums = [FontFeature.tabularFigures()];
@@ -41,11 +29,26 @@ class EasyTradeApp extends StatelessWidget {
         useMaterial3: true,
         scaffoldBackgroundColor: Palette.bg,
         colorScheme: const ColorScheme.dark(
-          primary: Palette.emerald,
-          secondary: Palette.cyan,
+          primary: Palette.accent,
+          onPrimary: Palette.bg,
+          primaryContainer: Palette.surfaceAlt, onPrimaryContainer: Palette.text,
+          secondary: Palette.rose, onSecondary: Palette.bg,
+          secondaryContainer: Palette.surfaceAlt, onSecondaryContainer: Palette.text,
+          tertiary: Palette.text, onTertiary: Palette.bg,
+          onError: Palette.bg, errorContainer: Palette.surfaceAlt, onErrorContainer: Palette.text,
+          onSurface: Palette.text, onSurfaceVariant: Palette.rose,
+          outline: Palette.rose, outlineVariant: Palette.border,
+          surfaceContainerLowest: Palette.bg, surfaceContainerLow: Palette.surface,
+          surfaceContainer: Palette.surface, surfaceContainerHigh: Palette.surfaceAlt,
+          surfaceContainerHighest: Palette.surfaceAlt, surfaceTint: Palette.surface,
+          inverseSurface: Palette.text, onInverseSurface: Palette.bg,
+          inversePrimary: Palette.surface,
           surface: Palette.surface,
-          error: Palette.crimson,
+          error: Palette.loss,
         ),
+        dividerColor: Palette.border,
+        filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
+          backgroundColor: Palette.rose, foregroundColor: Palette.bg)),
         appBarTheme: const AppBarTheme(
           backgroundColor: Palette.bg,
           foregroundColor: Palette.text,
@@ -54,19 +57,19 @@ class EasyTradeApp extends StatelessWidget {
         ),
         navigationBarTheme: NavigationBarThemeData(
           backgroundColor: Palette.surface,
-          indicatorColor: const Color(0x2810B981),
+          indicatorColor: const Color(0xFF522B5B),
           labelTextStyle: WidgetStateProperty.resolveWith((states) {
             final selected = states.contains(WidgetState.selected);
             return TextStyle(
               fontSize: 11,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? Palette.emerald : Palette.muted,
+              color: selected ? Palette.accent : Palette.muted,
             );
           }),
           iconTheme: WidgetStateProperty.resolveWith((states) {
             final selected = states.contains(WidgetState.selected);
             return IconThemeData(
-              color: selected ? Palette.emerald : Palette.muted,
+              color: selected ? Palette.accent : Palette.muted,
             );
           }),
         ),
@@ -75,15 +78,15 @@ class EasyTradeApp extends StatelessWidget {
           fillColor: Palette.surfaceAlt,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Palette.border),
+            borderSide: const BorderSide(color: Palette.rose),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Palette.border),
+            borderSide: const BorderSide(color: Palette.rose),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Palette.emerald, width: 1.4),
+            borderSide: const BorderSide(color: Palette.accent, width: 1.4),
           ),
           labelStyle: const TextStyle(color: Palette.muted, fontSize: 13),
           contentPadding:
@@ -196,7 +199,7 @@ class _HomeShellState extends State<HomeShell> {
     if (_loading) {
       return const Scaffold(
         body: Center(
-          child: CircularProgressIndicator(color: Palette.emerald),
+          child: CircularProgressIndicator(color: Palette.accent),
         ),
       );
     }
@@ -248,6 +251,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
     ];
 
+    final wide = MediaQuery.sizeOf(context).width >= 880;
     return Scaffold(
       appBar: AppBar(
         title: Row(
@@ -256,12 +260,12 @@ class _HomeShellState extends State<HomeShell> {
               width: 28,
               height: 28,
               decoration: BoxDecoration(
-                color: const Color(0x2810B981),
+                color: const Color(0xFF522B5B),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Palette.emerald, width: 1),
+                border: Border.all(color: Palette.accent, width: 1),
               ),
               child: const Icon(Icons.candlestick_chart_rounded,
-                  size: 17, color: Palette.emerald),
+                  size: 17, color: Palette.accent),
             ),
             const SizedBox(width: 10),
             const Text(
@@ -285,11 +289,11 @@ class _HomeShellState extends State<HomeShell> {
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   color: _engineOnline
-                      ? const Color(0x2410B981)
-                      : const Color(0x24F59E0B),
+                      ? const Color(0xFF2B124C)
+                      : const Color(0xFF522B5B),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: _engineOnline ? Palette.emerald : Palette.amber,
+                    color: _engineOnline ? Palette.accent : Palette.notice,
                     width: 0.8,
                   ),
                 ),
@@ -301,7 +305,7 @@ class _HomeShellState extends State<HomeShell> {
                       height: 7,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: _engineOnline ? Palette.emerald : Palette.amber,
+                        color: _engineOnline ? Palette.accent : Palette.notice,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -311,7 +315,7 @@ class _HomeShellState extends State<HomeShell> {
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.5,
-                        color: _engineOnline ? Palette.emerald : Palette.amber,
+                        color: _engineOnline ? Palette.accent : Palette.notice,
                       ),
                     ),
                   ],
@@ -321,20 +325,40 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ],
       ),
-      body: SafeArea(child: Column(children: [
+      body: SafeArea(child: Row(children: [
+        if (wide) NavigationRail(
+          extended: true, selectedIndex: _index,
+          onDestinationSelected: (i) => setState(() => _index = i),
+          backgroundColor: Palette.surface,
+          indicatorColor: Palette.surfaceAlt,
+          selectedIconTheme: const IconThemeData(color: Palette.text),
+          unselectedIconTheme: const IconThemeData(color: Palette.rose),
+          destinations: const [
+            NavigationRailDestination(icon: Icon(Icons.dashboard_outlined),label: Text('Portfolio')),
+            NavigationRailDestination(icon: Icon(Icons.radar),label: Text('Scanner')),
+            NavigationRailDestination(icon: Icon(Icons.calculate_outlined),label: Text('Risk & Fees')),
+            NavigationRailDestination(icon: Icon(Icons.auto_awesome_outlined),label: Text('AI Chat')),
+            NavigationRailDestination(icon: Icon(Icons.tune),label: Text('Settings')),
+          ],
+        ),
+        Expanded(child: Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1024),
+          child: Column(children: [
         if (_syncing) const LinearProgressIndicator(minHeight: 2),
         if (_index < 2) Material(
           color: Palette.surfaceAlt,
           child: ListTile(
             leading: Icon(_engineOnline ? Icons.cloud_done_outlined : Icons.science_outlined,
-              color: _engineOnline ? Palette.emerald : Palette.amber),
+              color: _engineOnline ? Palette.accent : Palette.notice),
             title: Text(_engineOnline ? 'Engine snapshot' : 'Practice workspace'),
             subtitle: Text(_engineOnline ? 'Read only • Pull down to refresh' : 'Local data and sample setups'),
             trailing: IconButton(tooltip: 'Refresh data', icon: const Icon(Icons.refresh), onPressed: _syncing ? null : () => _syncRemote()),
           )),
         Expanded(child: IndexedStack(index: _index, children: pages)),
+          ]),
+        ))),
       ])),
-      bottomNavigationBar: Container(
+      bottomNavigationBar: wide ? null : Container(
         decoration: const BoxDecoration(
           border: Border(top: BorderSide(color: Palette.border, width: 0.8)),
         ),
@@ -554,7 +578,7 @@ class DeskTab extends StatelessWidget {
 
     return RefreshIndicator(
       onRefresh: onRefresh,
-      color: Palette.emerald,
+      color: Palette.accent,
       backgroundColor: Palette.surfaceAlt,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
@@ -579,7 +603,7 @@ class DeskTab extends StatelessWidget {
                       '${exposurePct.toStringAsFixed(1)}% of equity',
                       style: const TextStyle(
                         fontSize: 11,
-                        color: Palette.cyan,
+                        color: Palette.info,
                         fontWeight: FontWeight.w600,
                         fontFeatures: _tabNums,
                       ),
@@ -603,7 +627,7 @@ class DeskTab extends StatelessWidget {
                       label: 'Unrealized P&L',
                       value:
                           '${pnl >= 0 ? '+' : ''}${pnl.toStringAsFixed(2)} (${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}%)',
-                      color: pnl >= 0 ? Palette.emerald : Palette.crimson,
+                      color: pnl >= 0 ? Palette.accent : Palette.loss,
                     ),
                     const SizedBox(width: 12),
                     _MiniKpi(
@@ -622,13 +646,13 @@ class DeskTab extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
-                color: const Color(0x1CF59E0B),
+                color: const Color(0xFF190019),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0x66F59E0B)),
+                border: Border.all(color: const Color(0xFF854F6C)),
               ),
               child: const Row(
                 children: [
-                  Icon(Icons.info_outline, size: 16, color: Palette.amber),
+                  Icon(Icons.info_outline, size: 16, color: Palette.notice),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -709,8 +733,8 @@ class DeskTab extends StatelessWidget {
                                 fontWeight: FontWeight.w700,
                                 fontFeatures: _tabNums,
                                 color: p.unrealizedPnl >= 0
-                                    ? Palette.emerald
-                                    : Palette.crimson,
+                                    ? Palette.accent
+                                    : Palette.loss,
                               ),
                             ),
                             Text(
@@ -719,8 +743,8 @@ class DeskTab extends StatelessWidget {
                                 fontSize: 11.5,
                                 fontFeatures: _tabNums,
                                 color: p.unrealizedPnl >= 0
-                                    ? Palette.emerald
-                                    : Palette.crimson,
+                                    ? Palette.accent
+                                    : Palette.loss,
                               ),
                             ),
                           ],
@@ -740,11 +764,11 @@ class DeskTab extends StatelessWidget {
                         _LevelPill('Entry', p.entryPrice.toStringAsFixed(2),
                             Palette.text),
                         _LevelPill('Last', p.currentPrice.toStringAsFixed(2),
-                            Palette.cyan),
+                            Palette.info),
                         _LevelPill('Stop', p.stopLoss.toStringAsFixed(2),
-                            Palette.crimson),
+                            Palette.loss),
                         _LevelPill('Target', p.takeProfit.toStringAsFixed(2),
-                            Palette.emerald),
+                            Palette.accent),
                       ],
                     ),
                   ],
@@ -791,7 +815,7 @@ class _ScannerTabState extends State<ScannerTab> {
 
     return RefreshIndicator(
       onRefresh: widget.onRefresh,
-      color: Palette.emerald,
+      color: Palette.accent,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
         children: [
@@ -806,14 +830,14 @@ class _ScannerTabState extends State<ScannerTab> {
                     label: Text(f),
                     selected: active,
                     onSelected: (_) => setState(() => _filter = f),
-                    selectedColor: const Color(0x3310B981),
+                    selectedColor: const Color(0xFF522B5B),
                     labelStyle: TextStyle(
-                      color: active ? Palette.emerald : Palette.muted,
+                      color: active ? Palette.accent : Palette.muted,
                       fontWeight: FontWeight.w600,
                       fontSize: 12,
                     ),
                     side: BorderSide(
-                      color: active ? Palette.emerald : Palette.border,
+                      color: active ? Palette.accent : Palette.border,
                     ),
                     backgroundColor: Palette.surface,
                   ),
@@ -842,7 +866,7 @@ class _ScannerTabState extends State<ScannerTab> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 7, vertical: 2),
                           decoration: BoxDecoration(
-                            color: const Color(0x2438BDF8),
+                            color: const Color(0xFF522B5B),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -850,7 +874,7 @@ class _ScannerTabState extends State<ScannerTab> {
                             style: const TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w700,
-                              color: Palette.cyan,
+                              color: Palette.info,
                             ),
                           ),
                         ),
@@ -860,7 +884,7 @@ class _ScannerTabState extends State<ScannerTab> {
                           style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
-                            color: Palette.emerald,
+                            color: Palette.accent,
                             fontFeatures: _tabNums,
                           ),
                         ),
@@ -879,11 +903,11 @@ class _ScannerTabState extends State<ScannerTab> {
                         _LevelPill('Entry', s.entry.toStringAsFixed(2),
                             Palette.text),
                         _LevelPill('Stop', s.stopLoss.toStringAsFixed(2),
-                            Palette.crimson),
+                            Palette.loss),
                         _LevelPill('Target', s.target.toStringAsFixed(2),
-                            Palette.emerald),
+                            Palette.accent),
                         _LevelPill('Conf', '${s.confidence.toStringAsFixed(0)}%',
-                            Palette.amber),
+                            Palette.notice),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -1070,7 +1094,7 @@ class _FeeRiskTabState extends State<FeeRiskTab> {
                 onChanged: (v) => setState(() => _waived = v),
               ),
               const Divider(color: Palette.border),
-              if (fee == null) const Text('Enter a positive order value and whole fill count.', style: TextStyle(color: Palette.amber)) else ...[
+              if (fee == null) const Text('Enter a positive order value and whole fill count.', style: TextStyle(color: Palette.notice)) else ...[
               _FeeRow('Brokerage fixed (2 EGP)', fee.fixedBrokerage),
               _FeeRow('Brokerage variable (0.1%)', fee.variableBrokerage),
               _FeeRow('EGX fee (0.01%)', fee.egxFee),
@@ -1096,7 +1120,7 @@ class _FeeRiskTabState extends State<FeeRiskTab> {
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 15,
-                      color: Palette.emerald,
+                      color: Palette.accent,
                       fontFeatures: _tabNums,
                     ),
                   ),
@@ -1108,7 +1132,7 @@ class _FeeRiskTabState extends State<FeeRiskTab> {
                   child: Text(
                     'Note: Buy orders collect 0.05% Damgha upfront; ~${fee.t0RefundEstimate.toStringAsFixed(2)} EGP is refunded post-session on T0 sells.',
                     style:
-                        const TextStyle(fontSize: 11.5, color: Palette.amber),
+                        const TextStyle(fontSize: 11.5, color: Palette.notice),
                   ),
                 ),
               ],
@@ -1184,7 +1208,7 @@ class _FeeRiskTabState extends State<FeeRiskTab> {
                 ],
               ),
               const Divider(color: Palette.border, height: 22),
-              if (plan == null) const Text('Enter positive equity, risk up to 100% and a valid fill count. For a long position use stop < entry < target.', style: TextStyle(color: Palette.amber)) else ...[
+              if (plan == null) const Text('Enter positive equity, risk up to 100% and a valid fill count. For a long position use stop < entry < target.', style: TextStyle(color: Palette.notice)) else ...[
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -1195,21 +1219,21 @@ class _FeeRiskTabState extends State<FeeRiskTab> {
                   _MiniKpi(
                       label: 'Order Value',
                       value: '${plan.orderValue.toStringAsFixed(0)} EGP',
-                      color: Palette.cyan),
+                      color: Palette.info),
                   _MiniKpi(
                     label: 'Net R:R',
                     value: '1:${plan.netRR.toStringAsFixed(2)}',
-                    color: plan.netRR >= 2.0 ? Palette.emerald : Palette.amber,
+                    color: plan.netRR >= 2.0 ? Palette.accent : Palette.notice,
                   ),
                 ],
               ),
               const SizedBox(height: 10),
               _FeeRow('Net risk (incl. round-trip fees)', plan.netRiskEgp,
-                  color: Palette.crimson),
+                  color: Palette.loss),
               _FeeRow('Net reward (after fees)', plan.netRewardEgp,
-                  color: Palette.emerald),
+                  color: Palette.accent),
               _FeeRow('Break-even exit price', plan.breakevenPrice,
-                  color: Palette.cyan),
+                  color: Palette.info),
               ],
             ],
           ),
@@ -1234,16 +1258,18 @@ class _VisionTabState extends State<VisionTab> {
   final _picker = ImagePicker();
   final _notesCtrl = TextEditingController();
   String _timeframe = '15m';
-  XFile? _image;
+  Uint8List? _image;
   bool _analyzing = false;
   Map<String, dynamic>? _result;
   String? _error;
 
   Future<void> _pick(ImageSource source) async {
     if (_analyzing) return;
-    XFile? file;
+    Uint8List? file;
     try {
-      file = await _picker.pickImage(source: source, imageQuality: 85);
+      final picked = await _picker.pickImage(source: source, imageQuality: 85);
+      if (picked == null) return;
+      file = await picked.readAsBytes();
     } catch (_) {
       if (mounted) setState(() => _error = 'Check camera or gallery permissions.');
       return;
@@ -1266,7 +1292,7 @@ class _VisionTabState extends State<VisionTab> {
     try {
       final res = await EasyTradeApi.analyzeChartImage(
         settings: widget.settings,
-        filePath: _image!.path,
+        imageBytes: _image!,
         timeframe: _timeframe,
         notes: _notesCtrl.text.trim(),
       );
@@ -1292,7 +1318,7 @@ class _VisionTabState extends State<VisionTab> {
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
       children: [
         AssistantPanel(
-          key: ValueKey((widget.settings,_image?.path,_result)),
+          key: ValueKey((widget.settings,_image,_result)),
           settings: widget.settings,
           summary: _result?['source'] == 'gemini' ? _result!['summary'].toString() : '',
         ),
@@ -1314,10 +1340,11 @@ class _VisionTabState extends State<VisionTab> {
               if (_image != null)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
-                  child: Image.file(
-                    File(_image!.path),
+                  child: Image.memory(
+                    _image!,
                     height: 260,
                     fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Text("Choose a PNG, JPEG or WebP image."),
                   ),
                 )
               else
@@ -1407,7 +1434,7 @@ class _VisionTabState extends State<VisionTab> {
           _Box(
             child: Text(
               'Proxy error: $_error',
-              style: const TextStyle(color: Palette.crimson, fontSize: 12.5),
+              style: const TextStyle(color: Palette.loss, fontSize: 12.5),
             ),
           ),
         ],
@@ -1422,7 +1449,7 @@ class _VisionTabState extends State<VisionTab> {
                   style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: Palette.emerald),
+                      color: Palette.accent),
                 ),
                 const SizedBox(height: 8),
                 Text(
