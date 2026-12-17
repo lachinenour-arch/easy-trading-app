@@ -1,0 +1,41 @@
+name: easy_trade
+description: Easy Trade — Institutional-grade EGX trading copilot, risk desk, and 2026 fee calculator.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.6.0
+  shared_preferences: ^2.5.6
+  image_picker: ^1.2.4
+  # Optional: Enable native share-sheet intake directly from Thndr on Android/iOS.
+  # Note: On iOS this plugin uses Swift Package Manager (run: flutter config --enable-swift-package-manager)
+  # plus an Xcode Share Extension target (RSIShareViewController) and SceneDelegate.
+  # receive_sharing_intent: any
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/icon.png"
+  adaptive_icon_background: "#090D14"
+  adaptive_icon_foreground: "assets/icon/icon.png"
+  web:
+    generate: true
+    image_path: "assets/icon/icon.png"
+    background_color: "#090D14"
+    theme_color: "#10B981"
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/icon.png
