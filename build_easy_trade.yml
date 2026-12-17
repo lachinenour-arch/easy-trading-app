@@ -1,0 +1,82 @@
+name: Build Easy Trade Mobile App
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: easy_trade_mobile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Bootstrap Android platform (preserving Easy Trade manifest)
+        run: |
+          if [ ! -d "android/gradle" ]; then
+            cp android/app/src/main/AndroidManifest.xml /tmp/EasyTradeManifest.xml
+            flutter create . --project-name easy_trade --org com.easytrade --platforms=android,ios,web
+            cp /tmp/EasyTradeManifest.xml android/app/src/main/AndroidManifest.xml
+          fi
+
+      - name: Get dependencies & generate icons
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+
+      - name: Build Android Release APK
+        run: flutter build apk --release
+
+      - name: Upload Easy Trade APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: easy_trade_mobile/build/app/outputs/flutter-apk/app-release.apk
+          archive: false
+
+  build-ios-unsigned:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: easy_trade_mobile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Bootstrap iOS platform & inject Easy Trade Info.plist keys
+        run: |
+          if [ ! -d "ios/Runner.xcodeproj" ]; then
+            cp android/app/src/main/AndroidManifest.xml /tmp/EasyTradeManifest.xml
+            flutter create . --project-name easy_trade --org com.easytrade --platforms=android,ios,web
+            cp /tmp/EasyTradeManifest.xml android/app/src/main/AndroidManifest.xml
+          fi
+          PLIST="ios/Runner/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Easy Trade" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Easy Trade" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :NSPhotoLibraryUsageDescription" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Easy Trade needs photo library access to analyze trading charts.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :NSCameraUsageDescription" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Easy Trade needs camera access to capture trading charts.'" "$PLIST"
+
+      - name: Get dependencies & build unsigned iOS
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+          flutter build ios --release --no-codesign

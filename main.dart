@@ -1,0 +1,1663 @@
+import 'dart:io';
+import 'dart:ui';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'api_service.dart';
+import 'fees.dart';
+import 'models.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const EasyTradeApp());
+}
+
+class Palette {
+  static const bg = Color(0xFF090D14);
+  static const surface = Color(0xFF111827);
+  static const surfaceAlt = Color(0xFF172032);
+  static const border = Color(0xFF1F2B3E);
+  static const text = Color(0xFFF1F5F9);
+  static const muted = Color(0xFF94A3B8);
+  static const emerald = Color(0xFF10B981);
+  static const crimson = Color(0xFFEF4444);
+  static const amber = Color(0xFFF59E0B);
+  static const cyan = Color(0xFF38BDF8);
+}
+
+const _tabNums = [FontFeature.tabularFigures()];
+
+class EasyTradeApp extends StatelessWidget {
+  const EasyTradeApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Easy Trade',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        useMaterial3: true,
+        scaffoldBackgroundColor: Palette.bg,
+        colorScheme: const ColorScheme.dark(
+          primary: Palette.emerald,
+          secondary: Palette.cyan,
+          surface: Palette.surface,
+          error: Palette.crimson,
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Palette.bg,
+          foregroundColor: Palette.text,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: Palette.surface,
+          indicatorColor: const Color(0x2810B981),
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            final selected = states.contains(WidgetState.selected);
+            return TextStyle(
+              fontSize: 11,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              color: selected ? Palette.emerald : Palette.muted,
+            );
+          }),
+          iconTheme: WidgetStateProperty.resolveWith((states) {
+            final selected = states.contains(WidgetState.selected);
+            return IconThemeData(
+              color: selected ? Palette.emerald : Palette.muted,
+            );
+          }),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: Palette.surfaceAlt,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Palette.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Palette.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Palette.emerald, width: 1.4),
+          ),
+          labelStyle: const TextStyle(color: Palette.muted, fontSize: 13),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        ),
+      ),
+      home: const HomeShell(),
+    );
+  }
+}
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _index = 0;
+  AppSettings _settings = const AppSettings();
+  List<Position> _positions = [];
+  List<ScannerSetup> _setups = EasyTradeApi.sandboxSetups();
+  bool _engineOnline = false;
+  bool _loading = true;
+  ScannerSetup? _handoffSetup;
+
+  @override
+  void initState() {
+    super.initState();
+    _bootstrap();
+  }
+
+  Future<void> _bootstrap() async {
+    final s = await EasyTradeApi.loadSettings();
+    final local = await EasyTradeApi.loadLocalPositions();
+    if (!mounted) return;
+    setState(() {
+      _settings = s;
+      _positions = local;
+      _loading = false;
+    });
+    await _syncRemote(silent: true);
+  }
+
+  Future<void> _syncRemote({bool silent = false}) async {
+    try {
+      final health = await EasyTradeApi.checkHealth(_settings);
+      final online = health['status'] == 'ok';
+      List<Position>? remotePos;
+      List<ScannerSetup>? remoteScan;
+      try {
+        remotePos = await EasyTradeApi.fetchPositions(_settings);
+      } catch (_) {}
+      try {
+        remoteScan = await EasyTradeApi.fetchScans(_settings);
+      } catch (_) {}
+      if (!mounted) return;
+      setState(() {
+        _engineOnline = online;
+        if (remotePos != null && remotePos.isNotEmpty) {
+          _positions = remotePos;
+        }
+        if (remoteScan != null && remoteScan.isNotEmpty) {
+          _setups = remoteScan;
+        }
+      });
+      if (!silent) {
+        _toast('Synced with Easy Trade backend');
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _engineOnline = false);
+      if (!silent) {
+        _toast('Backend unreachable — staying in Sandbox Mode');
+      }
+    }
+  }
+
+  void _toast(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg, style: const TextStyle(color: Palette.text)),
+        backgroundColor: Palette.surfaceAlt,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _addPosition(Position p) async {
+    setState(() => _positions = [p, ..._positions]);
+    await EasyTradeApi.saveLocalPositions(_positions);
+    _toast('Added ${p.symbol}');
+  }
+
+  Future<void> _deletePosition(String id) async {
+    setState(() => _positions = _positions.where((e) => e.id != id).toList());
+    await EasyTradeApi.saveLocalPositions(_positions);
+  }
+
+  void _sendToRiskDesk(ScannerSetup setup) {
+    setState(() {
+      _handoffSetup = setup;
+      _index = 2;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(color: Palette.emerald),
+        ),
+      );
+    }
+
+    final pages = [
+      DeskTab(
+        settings: _settings,
+        positions: _positions,
+        engineOnline: _engineOnline,
+        onRefresh: () => _syncRemote(silent: false),
+        onAddPosition: _addPosition,
+        onDeletePosition: _deletePosition,
+      ),
+      ScannerTab(
+        setups: _setups,
+        engineOnline: _engineOnline,
+        onRefresh: () => _syncRemote(silent: false),
+        onPlanTrade: _sendToRiskDesk,
+      ),
+      FeeRiskTab(
+        settings: _settings,
+        handoffSetup: _handoffSetup,
+        onHandoffConsumed: () => _handoffSetup = null,
+      ),
+      VisionTab(settings: _settings),
+      SettingsTab(
+        settings: _settings,
+        onSaved: (updated) async {
+          await EasyTradeApi.saveSettings(updated);
+          if (!mounted) return;
+          setState(() => _settings = updated);
+          _toast('Settings saved');
+          await _syncRemote(silent: false);
+        },
+        onResetSandbox: () async {
+          final demo = EasyTradeApi.sandboxPositions();
+          await EasyTradeApi.saveLocalPositions(demo);
+          if (!mounted) return;
+          setState(() {
+            _positions = demo;
+            _setups = EasyTradeApi.sandboxSetups();
+          });
+          _toast('Sandbox data restored');
+        },
+      ),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: const Color(0x2810B981),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Palette.emerald, width: 1),
+              ),
+              child: const Icon(Icons.candlestick_chart_rounded,
+                  size: 17, color: Palette.emerald),
+            ),
+            const SizedBox(width: 10),
+            const Text(
+              'Easy Trade',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: InkWell(
+              onTap: () => _syncRemote(silent: false),
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: _engineOnline
+                      ? const Color(0x2410B981)
+                      : const Color(0x24F59E0B),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: _engineOnline ? Palette.emerald : Palette.amber,
+                    width: 0.8,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _engineOnline ? Palette.emerald : Palette.amber,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _engineOnline ? 'LIVE :8080' : 'SANDBOX',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.5,
+                        color: _engineOnline ? Palette.emerald : Palette.amber,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: IndexedStack(index: _index, children: pages),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: Palette.border, width: 0.8)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: (i) => setState(() => _index = i),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.dashboard_outlined),
+              selectedIcon: Icon(Icons.dashboard_rounded),
+              label: 'Desk',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.radar_outlined),
+              selectedIcon: Icon(Icons.radar_rounded),
+              label: 'Scanner',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.calculate_outlined),
+              selectedIcon: Icon(Icons.calculate_rounded),
+              label: 'Risk & Fee',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.document_scanner_outlined),
+              selectedIcon: Icon(Icons.document_scanner_rounded),
+              label: 'Vision',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.tune_outlined),
+              selectedIcon: Icon(Icons.tune_rounded),
+              label: 'Settings',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// TAB 1: DESK (Portfolio / Positions)
+// ---------------------------------------------------------------------------
+class DeskTab extends StatelessWidget {
+  final AppSettings settings;
+  final List<Position> positions;
+  final bool engineOnline;
+  final Future<void> Function() onRefresh;
+  final Future<void> Function(Position) onAddPosition;
+  final Future<void> Function(String) onDeletePosition;
+
+  const DeskTab({
+    super.key,
+    required this.settings,
+    required this.positions,
+    required this.engineOnline,
+    required this.onRefresh,
+    required this.onAddPosition,
+    required this.onDeletePosition,
+  });
+
+  void _openNewPositionSheet(BuildContext context) {
+    final symCtrl = TextEditingController();
+    final sharesCtrl = TextEditingController(text: '100');
+    final entryCtrl = TextEditingController();
+    final currentCtrl = TextEditingController();
+    final stopCtrl = TextEditingController();
+    final targetCtrl = TextEditingController();
+    String settlement = 'T1/T2';
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Palette.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            18,
+            18,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Log EGX Position',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: symCtrl,
+                        textCapitalization: TextCapitalization.characters,
+                        decoration:
+                            const InputDecoration(labelText: 'Symbol (e.g. COMI)'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: sharesCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Shares'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: entryCtrl,
+                        keyboardType:
+                            const TextInputType.numberWithOptions(decimal: true),
+                        decoration:
+                            const InputDecoration(labelText: 'Entry (EGP)'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: currentCtrl,
+                        keyboardType:
+                            const TextInputType.numberWithOptions(decimal: true),
+                        decoration:
+                            const InputDecoration(labelText: 'Last (EGP)'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: stopCtrl,
+                        keyboardType:
+                            const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'Stop Loss'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: targetCtrl,
+                        keyboardType:
+                            const TextInputType.numberWithOptions(decimal: true),
+                        decoration:
+                            const InputDecoration(labelText: 'Take Profit'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'T0', label: Text('T0 Intraday')),
+                    ButtonSegment(value: 'T1/T2', label: Text('T1/T2 Swing')),
+                  ],
+                  selected: {settlement},
+                  onSelectionChanged: (v) =>
+                      setSheetState(() => settlement = v.first),
+                ),
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  onPressed: () {
+                    final sym = symCtrl.text.trim().toUpperCase();
+                    final shares = int.tryParse(sharesCtrl.text) ?? 0;
+                    final entry = double.tryParse(entryCtrl.text) ?? 0;
+                    final last = double.tryParse(currentCtrl.text) ?? entry;
+                    if (sym.isEmpty || shares <= 0 || entry <= 0) return;
+                    onAddPosition(Position(
+                      id: DateTime.now().millisecondsSinceEpoch.toString(),
+                      symbol: sym,
+                      name: sym,
+                      shares: shares,
+                      entryPrice: entry,
+                      currentPrice: last,
+                      stopLoss: double.tryParse(stopCtrl.text) ?? entry * 0.96,
+                      takeProfit:
+                          double.tryParse(targetCtrl.text) ?? entry * 1.08,
+                      settlement: settlement,
+                    ));
+                    Navigator.pop(ctx);
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('Save Position'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final deployed = positions.fold<double>(0, (s, p) => s + p.marketValue);
+    final pnl = positions.fold<double>(0, (s, p) => s + p.unrealizedPnl);
+    final cost = positions.fold<double>(0, (s, p) => s + p.costBasis);
+    final pnlPct = cost > 0 ? (pnl / cost) * 100 : 0.0;
+    final exposurePct =
+        settings.accountEquity > 0 ? (deployed / settings.accountEquity) * 100 : 0.0;
+
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      color: Palette.emerald,
+      backgroundColor: Palette.surfaceAlt,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        children: [
+          _Box(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'DEPLOYED EXPOSURE',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Palette.muted,
+                        letterSpacing: 0.9,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      '${exposurePct.toStringAsFixed(1)}% of equity',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Palette.cyan,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: _tabNums,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${deployed.toStringAsFixed(2)} EGP',
+                  style: const TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: _tabNums,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    _MiniKpi(
+                      label: 'Unrealized P&L',
+                      value:
+                          '${pnl >= 0 ? '+' : ''}${pnl.toStringAsFixed(2)} (${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}%)',
+                      color: pnl >= 0 ? Palette.emerald : Palette.crimson,
+                    ),
+                    const SizedBox(width: 12),
+                    _MiniKpi(
+                      label: 'Open Positions',
+                      value: '${positions.length}',
+                      color: Palette.text,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (!engineOnline)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: const Color(0x1CF59E0B),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0x66F59E0B)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.info_outline, size: 16, color: Palette.amber),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Sandbox sample data shown. Connect your Python proxy & C++17 engine in Settings to sync live positions.',
+                      style: TextStyle(fontSize: 12, color: Palette.text),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Active Positions',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              TextButton.icon(
+                onPressed: () => _openNewPositionSheet(context),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add Trade'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ...positions.map(
+            (p) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _Box(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Palette.surfaceAlt,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Palette.border),
+                          ),
+                          child: Text(
+                            p.symbol,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                p.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
+                              Text(
+                                '${p.shares} sh • ${p.settlement}',
+                                style: const TextStyle(
+                                    fontSize: 11.5, color: Palette.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              '${p.unrealizedPnl >= 0 ? '+' : ''}${p.unrealizedPnl.toStringAsFixed(2)}',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: _tabNums,
+                                color: p.unrealizedPnl >= 0
+                                    ? Palette.emerald
+                                    : Palette.crimson,
+                              ),
+                            ),
+                            Text(
+                              '${p.unrealizedPct >= 0 ? '+' : ''}${p.unrealizedPct.toStringAsFixed(2)}%',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontFeatures: _tabNums,
+                                color: p.unrealizedPnl >= 0
+                                    ? Palette.emerald
+                                    : Palette.crimson,
+                              ),
+                            ),
+                          ],
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close,
+                              size: 16, color: Palette.muted),
+                          tooltip: 'Remove',
+                          onPressed: () => onDeletePosition(p.id),
+                        ),
+                      ],
+                    ),
+                    const Divider(color: Palette.border, height: 18),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _LevelPill('Entry', p.entryPrice.toStringAsFixed(2),
+                            Palette.text),
+                        _LevelPill('Last', p.currentPrice.toStringAsFixed(2),
+                            Palette.cyan),
+                        _LevelPill('Stop', p.stopLoss.toStringAsFixed(2),
+                            Palette.crimson),
+                        _LevelPill('Target', p.takeProfit.toStringAsFixed(2),
+                            Palette.emerald),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// TAB 2: SCANNER RADAR
+// ---------------------------------------------------------------------------
+class ScannerTab extends StatefulWidget {
+  final List<ScannerSetup> setups;
+  final bool engineOnline;
+  final Future<void> Function() onRefresh;
+  final void Function(ScannerSetup) onPlanTrade;
+
+  const ScannerTab({
+    super.key,
+    required this.setups,
+    required this.engineOnline,
+    required this.onRefresh,
+    required this.onPlanTrade,
+  });
+
+  @override
+  State<ScannerTab> createState() => _ScannerTabState();
+}
+
+class _ScannerTabState extends State<ScannerTab> {
+  String _filter = 'ALL';
+  static const _filters = ['ALL', 'ORB', 'VWAP', 'FLAG', 'BOUNCE'];
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _filter == 'ALL'
+        ? widget.setups
+        : widget.setups.where((s) => s.setupType == _filter).toList();
+
+    return RefreshIndicator(
+      onRefresh: widget.onRefresh,
+      color: Palette.emerald,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: _filters.map((f) {
+                final active = f == _filter;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(f),
+                    selected: active,
+                    onSelected: (_) => setState(() => _filter = f),
+                    selectedColor: const Color(0x3310B981),
+                    labelStyle: TextStyle(
+                      color: active ? Palette.emerald : Palette.muted,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                    side: BorderSide(
+                      color: active ? Palette.emerald : Palette.border,
+                    ),
+                    backgroundColor: Palette.surface,
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...visible.map(
+            (s) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _Box(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          s.symbol,
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0x2438BDF8),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            s.setupType,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Palette.cyan,
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          'R:R 1:${s.rr.toStringAsFixed(2)}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Palette.emerald,
+                            fontFeatures: _tabNums,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      s.note,
+                      style: const TextStyle(
+                          fontSize: 12.5, color: Palette.muted),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _LevelPill('Entry', s.entry.toStringAsFixed(2),
+                            Palette.text),
+                        _LevelPill('Stop', s.stopLoss.toStringAsFixed(2),
+                            Palette.crimson),
+                        _LevelPill('Target', s.target.toStringAsFixed(2),
+                            Palette.emerald),
+                        _LevelPill('Conf', '${s.confidence.toStringAsFixed(0)}%',
+                            Palette.amber),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () => widget.onPlanTrade(s),
+                        icon: const Icon(Icons.arrow_forward, size: 16),
+                        label: const Text('Load in Risk & Fee Desk'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// TAB 3: EGX 2026 FEE & RISK DESK
+// ---------------------------------------------------------------------------
+class FeeRiskTab extends StatefulWidget {
+  final AppSettings settings;
+  final ScannerSetup? handoffSetup;
+  final VoidCallback onHandoffConsumed;
+
+  const FeeRiskTab({
+    super.key,
+    required this.settings,
+    required this.handoffSetup,
+    required this.onHandoffConsumed,
+  });
+
+  @override
+  State<FeeRiskTab> createState() => _FeeRiskTabState();
+}
+
+class _FeeRiskTabState extends State<FeeRiskTab> {
+  final _orderValueCtrl = TextEditingController(text: '5000');
+  final _txCountCtrl = TextEditingController(text: '1');
+  final _equityCtrl = TextEditingController();
+  final _riskPctCtrl = TextEditingController();
+  final _entryCtrl = TextEditingController(text: '50');
+  final _stopCtrl = TextEditingController(text: '48');
+  final _targetCtrl = TextEditingController(text: '55');
+  bool _isT0 = false;
+  bool _waived = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _equityCtrl.text = widget.settings.accountEquity.toStringAsFixed(0);
+    _riskPctCtrl.text = widget.settings.defaultRiskPct.toStringAsFixed(1);
+    _waived = widget.settings.traderPlanWaived;
+  }
+
+  @override
+  void didUpdateWidget(covariant FeeRiskTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final setup = widget.handoffSetup;
+    if (setup != null) {
+      _entryCtrl.text = setup.entry.toStringAsFixed(2);
+      _stopCtrl.text = setup.stopLoss.toStringAsFixed(2);
+      _targetCtrl.text = setup.target.toStringAsFixed(2);
+      widget.onHandoffConsumed();
+    }
+  }
+
+  @override
+  void dispose() {
+    _orderValueCtrl.dispose();
+    _txCountCtrl.dispose();
+    _equityCtrl.dispose();
+    _riskPctCtrl.dispose();
+    _entryCtrl.dispose();
+    _stopCtrl.dispose();
+    _targetCtrl.dispose();
+    super.dispose();
+  }
+
+  void _load5000Example() {
+    setState(() {
+      _orderValueCtrl.text = '5000';
+      _txCountCtrl.text = '1';
+      _isT0 = false;
+      _waived = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final val = double.tryParse(_orderValueCtrl.text) ?? 0;
+    final tx = int.tryParse(_txCountCtrl.text) ?? 1;
+    final fee = EgxFeeBreakdown.calculate(
+      orderValue: val,
+      isSameDayT0: _isT0,
+      brokerageWaived: _waived,
+      transactions: tx,
+    );
+
+    final plan = RiskPlan.compute(
+      accountEquity: double.tryParse(_equityCtrl.text) ?? 50000,
+      riskPct: double.tryParse(_riskPctCtrl.text) ?? 1.5,
+      entry: double.tryParse(_entryCtrl.text) ?? 0,
+      stopLoss: double.tryParse(_stopCtrl.text) ?? 0,
+      target: double.tryParse(_targetCtrl.text) ?? 0,
+      isSameDayT0: _isT0,
+      brokerageWaived: _waived,
+      transactions: tx,
+    );
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+      children: [
+        _Box(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    '2026 EGX Order Fee Calculator',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  TextButton(
+                    onPressed: _load5000Example,
+                    child: const Text('5,000 EGP Test'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _orderValueCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setState(() {}),
+                      decoration:
+                          const InputDecoration(labelText: 'Order Value (EGP)'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _txCountCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: 'Fills'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('T1/T2 (0.05%)')),
+                  ButtonSegment(value: true, label: Text('T0 Same-Day (0.025%)')),
+                ],
+                selected: {_isT0},
+                onSelectionChanged: (v) => setState(() => _isT0 = v.first),
+              ),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Waived brokerage (Thndr Trader plan)',
+                  style: TextStyle(fontSize: 13),
+                ),
+                value: _waived,
+                onChanged: (v) => setState(() => _waived = v),
+              ),
+              const Divider(color: Palette.border),
+              _FeeRow('Brokerage fixed (2 EGP)', fee.fixedBrokerage),
+              _FeeRow('Brokerage variable (0.1%)', fee.variableBrokerage),
+              _FeeRow('EGX fee (0.01%)', fee.egxFee),
+              _FeeRow('MCDR fee (0.01%)', fee.mcdrFee),
+              _FeeRow('FRA fee (0.005%/tx, min 1 EGP)', fee.fraFee),
+              _FeeRow('Risk insurance (0.005%)', fee.riskInsuranceFee),
+              _FeeRow(
+                _isT0
+                    ? 'Stamp duty / Damgha (0.025% final)'
+                    : 'Stamp duty / Damgha (0.05%)',
+                fee.stampDutyFinal,
+              ),
+              const Divider(color: Palette.border),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'TOTAL ORDER FEES',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                  Text(
+                    '${fee.totalFee.toStringAsFixed(2)} EGP (${fee.effectiveRatePct.toStringAsFixed(3)}%)',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: Palette.emerald,
+                      fontFeatures: _tabNums,
+                    ),
+                  ),
+                ],
+              ),
+              if (_isT0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Note: Buy orders collect 0.05% Damgha upfront; ~${fee.t0RefundEstimate.toStringAsFixed(2)} EGP is refunded post-session on T0 sells.',
+                    style:
+                        const TextStyle(fontSize: 11.5, color: Palette.amber),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        _Box(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Position Sizer & Net R:R Desk',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _equityCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setState(() {}),
+                      decoration:
+                          const InputDecoration(labelText: 'Equity (EGP)'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _riskPctCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: 'Risk (%)'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _entryCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: 'Entry'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _stopCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: 'Stop'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _targetCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: 'Target'),
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(color: Palette.border, height: 22),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _MiniKpi(
+                      label: 'Max Shares',
+                      value: '${plan.shares}',
+                      color: Palette.text),
+                  _MiniKpi(
+                      label: 'Order Value',
+                      value: '${plan.orderValue.toStringAsFixed(0)} EGP',
+                      color: Palette.cyan),
+                  _MiniKpi(
+                    label: 'Net R:R',
+                    value: '1:${plan.netRR.toStringAsFixed(2)}',
+                    color: plan.netRR >= 2.0 ? Palette.emerald : Palette.amber,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _FeeRow('Net risk (incl. round-trip fees)', plan.netRiskEgp,
+                  color: Palette.crimson),
+              _FeeRow('Net reward (after fees)', plan.netRewardEgp,
+                  color: Palette.emerald),
+              _FeeRow('Break-even exit price', plan.breakevenPrice,
+                  color: Palette.cyan),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// TAB 4: CHART VISION BRIDGE
+// ---------------------------------------------------------------------------
+class VisionTab extends StatefulWidget {
+  final AppSettings settings;
+  const VisionTab({super.key, required this.settings});
+
+  @override
+  State<VisionTab> createState() => _VisionTabState();
+}
+
+class _VisionTabState extends State<VisionTab> {
+  final _picker = ImagePicker();
+  final _notesCtrl = TextEditingController();
+  String _timeframe = '15m';
+  XFile? _image;
+  bool _analyzing = false;
+  Map<String, dynamic>? _result;
+  String? _error;
+
+  Future<void> _pick(ImageSource source) async {
+    final file = await _picker.pickImage(source: source, imageQuality: 85);
+    if (file == null) return;
+    setState(() {
+      _image = file;
+      _result = null;
+      _error = null;
+    });
+  }
+
+  Future<void> _analyze() async {
+    if (_image == null) return;
+    setState(() {
+      _analyzing = true;
+      _error = null;
+      _result = null;
+    });
+    try {
+      final res = await EasyTradeApi.analyzeChartImage(
+        settings: widget.settings,
+        filePath: _image!.path,
+        timeframe: _timeframe,
+        notes: _notesCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() => _result = res);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _analyzing = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+      children: [
+        _Box(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Chart Vision Bridge',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Pick a Thndr chart screenshot and send it to your local Python AI proxy for SMC / structure analysis.',
+                style: TextStyle(fontSize: 12.5, color: Palette.muted),
+              ),
+              const SizedBox(height: 12),
+              if (_image != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.file(
+                    File(_image!.path),
+                    height: 200,
+                    fit: BoxFit.cover,
+                  ),
+                )
+              else
+                Container(
+                  height: 130,
+                  decoration: BoxDecoration(
+                    color: Palette.surfaceAlt,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Palette.border),
+                  ),
+                  child: const Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.add_photo_alternate_outlined,
+                            size: 32, color: Palette.muted),
+                        SizedBox(height: 6),
+                        Text('No screenshot selected',
+                            style:
+                                TextStyle(fontSize: 12, color: Palette.muted)),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _pick(ImageSource.gallery),
+                      icon: const Icon(Icons.photo_library_outlined, size: 17),
+                      label: const Text('Gallery'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _pick(ImageSource.camera),
+                      icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                      label: const Text('Camera'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  DropdownButton<String>(
+                    value: _timeframe,
+                    dropdownColor: Palette.surfaceAlt,
+                    items: const ['5m', '15m', '1h', '4h', '1D']
+                        .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _timeframe = v);
+                    },
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _notesCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Optional context (ticker / bias)',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: (_image == null || _analyzing) ? null : _analyze,
+                icon: _analyzing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Palette.bg),
+                      )
+                    : const Icon(Icons.auto_awesome, size: 17),
+                label: Text(_analyzing ? 'Analyzing...' : 'Analyze Chart'),
+              ),
+            ],
+          ),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          _Box(
+            child: Text(
+              'Proxy error: $_error',
+              style: const TextStyle(color: Palette.crimson, fontSize: 12.5),
+            ),
+          ),
+        ],
+        if (_result != null) ...[
+          const SizedBox(height: 12),
+          _Box(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Analysis Result',
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: Palette.emerald),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  (_result!['summary'] ?? _result.toString()).toString(),
+                  style: const TextStyle(fontSize: 13, height: 1.45),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// TAB 5: SETTINGS
+// ---------------------------------------------------------------------------
+class SettingsTab extends StatefulWidget {
+  final AppSettings settings;
+  final Future<void> Function(AppSettings) onSaved;
+  final Future<void> Function() onResetSandbox;
+
+  const SettingsTab({
+    super.key,
+    required this.settings,
+    required this.onSaved,
+    required this.onResetSandbox,
+  });
+
+  @override
+  State<SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<SettingsTab> {
+  late TextEditingController _proxyCtrl;
+  late TextEditingController _cppCtrl;
+  late TextEditingController _tokenCtrl;
+  late TextEditingController _equityCtrl;
+  late TextEditingController _riskCtrl;
+  late bool _waived;
+
+  @override
+  void initState() {
+    super.initState();
+    _proxyCtrl = TextEditingController(text: widget.settings.proxyUrl);
+    _cppCtrl = TextEditingController(text: widget.settings.cppEngineUrl);
+    _tokenCtrl = TextEditingController(text: widget.settings.apiToken);
+    _equityCtrl = TextEditingController(
+        text: widget.settings.accountEquity.toStringAsFixed(0));
+    _riskCtrl = TextEditingController(
+        text: widget.settings.defaultRiskPct.toStringAsFixed(1));
+    _waived = widget.settings.traderPlanWaived;
+  }
+
+  @override
+  void dispose() {
+    _proxyCtrl.dispose();
+    _cppCtrl.dispose();
+    _tokenCtrl.dispose();
+    _equityCtrl.dispose();
+    _riskCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+      children: [
+        _Box(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Backend & Engine Endpoints',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Use your PC LAN IP (not localhost) when running on a physical phone.',
+                style: TextStyle(fontSize: 12, color: Palette.muted),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _proxyCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'Python Proxy URL (:8000)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _cppCtrl,
+                decoration:
+                    const InputDecoration(labelText: 'C++17 Engine URL (:8080)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _tokenCtrl,
+                obscureText: true,
+                decoration:
+                    const InputDecoration(labelText: 'API Token (optional)'),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Account Defaults',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _equityCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration:
+                          const InputDecoration(labelText: 'Equity (EGP)'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _riskCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration:
+                          const InputDecoration(labelText: 'Default Risk (%)'),
+                    ),
+                  ),
+                ],
+              ),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Default to waived brokerage',
+                    style: TextStyle(fontSize: 13)),
+                value: _waived,
+                onChanged: (v) => setState(() => _waived = v),
+              ),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: () {
+                  widget.onSaved(AppSettings(
+                    proxyUrl: _proxyCtrl.text.trim(),
+                    cppEngineUrl: _cppCtrl.text.trim(),
+                    apiToken: _tokenCtrl.text.trim(),
+                    accountEquity:
+                        double.tryParse(_equityCtrl.text) ?? 50000.0,
+                    defaultRiskPct: double.tryParse(_riskCtrl.text) ?? 1.5,
+                    traderPlanWaived: _waived,
+                  ));
+                },
+                icon: const Icon(Icons.save_outlined),
+                label: const Text('Save & Test Connection'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: widget.onResetSandbox,
+                child: const Text('Reset Sandbox Sample Positions'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// REUSABLE UI PRIMITIVES
+// ---------------------------------------------------------------------------
+class _Box extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  const _Box({
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: Palette.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Palette.border, width: 1),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _MiniKpi extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+  const _MiniKpi({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              style: const TextStyle(fontSize: 11, color: Palette.muted)),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: color,
+              fontFeatures: _tabNums,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LevelPill extends StatelessWidget {
+  final String label;
+  final String val;
+  final Color color;
+  const _LevelPill(this.label, this.val, this.color);
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label,
+            style: const TextStyle(fontSize: 10.5, color: Palette.muted)),
+        Text(
+          val,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: color,
+            fontFeatures: _tabNums,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FeeRow extends StatelessWidget {
+  final String label;
+  final double value;
+  final Color color;
+  const _FeeRow(this.label, this.value, {this.color = Palette.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3.5),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Text(label,
+                style: const TextStyle(fontSize: 12.5, color: Palette.muted)),
+          ),
+          Text(
+            '${value.toStringAsFixed(2)} EGP',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: color,
+              fontFeatures: _tabNums,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
