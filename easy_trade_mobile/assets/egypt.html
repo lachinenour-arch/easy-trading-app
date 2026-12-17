@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Easy Trade · Egyptian Exchange</title>
+<style>
+*{box-sizing:border-box}body{background:#190019;color:#fbe4d8;font:14px system-ui;margin:0;padding:14px;color-scheme:dark}main{max-width:1250px;margin:auto}
+header,form,nav,.line,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header,.line{justify-content:space-between}
+h1{font-size:22px;margin:0;letter-spacing:-.7px}small,p,a{color:#dfb6b2}p{font-size:12px;margin:7px 0 12px}small{font-size:12px}a{padding:6px 0;text-underline-offset:3px}
+button,input,select{background:#2b124c;color:inherit;border:1px solid #854f6c;border-radius:10px;font:inherit;padding:10px;min-height:42px}button{cursor:pointer}button:hover,button[aria-pressed=true],.go{background:#dfb6b2;color:#190019}input{flex:1;width:100px;min-width:80px;text-transform:uppercase}input::placeholder{text-transform:none}
+nav{margin:12px 0}nav button{flex:1;font-weight:600;padding:9px 4px}#favorites{display:flex;overflow:auto;gap:7px;margin:10px 0}#favorites button{white-space:nowrap;font-size:12px;padding:6px 12px;min-height:36px}
+#pane{height:clamp(445px,66vh,850px);margin:8px 0 14px;background:#131722;border:1px solid #522b5b;border-radius:12px;overflow:hidden}
+.tradingview-widget-container{height:100%;width:100%}.tradingview-widget-container__widget{height:calc(100% - 32px);width:100%}.tradingview-widget-copyright{font-size:12px;padding:6px 10px}
+footer{gap:16px;font-size:13px}#msg{color:#fbe4d8;line-height:1.5}#msg:empty{display:none}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #fbe4d8}
+</style></head><body><main>
+<header><h1>Egyptian Exchange</h1><small>EGX · Delayed data</small></header>
+<p>TradingView market data • Cairo time • Independent of your practice portfolio</p>
+<form id="search"><input id="ticker" aria-label="EGX ticker" maxlength="18" placeholder="EGX ticker, e.g. COMI" required pattern="[A-Za-z0-9._]+"><button class="go">View</button><button id="star" type="button" aria-label="Toggle watchlist">☆</button><button type="button" id="lang">عربي</button></form>
+<div id="favorites"></div>
+<nav><button data-tab="chart">Chart</button><button data-tab="stocks">Stocks</button><button data-tab="news">News</button><button data-tab="list">Watchlist</button></nav>
+<div class="line"><b id="title"></b><select id="period" aria-label="Chart interval"><option value="15">15 min</option><option value="60">1 hour</option><option value="D" selected>Daily</option><option value="W">Weekly</option><option value="M">Monthly</option></select><button id="refresh" aria-label="Refresh market panel">↻</button></div>
+<footer id="sources" style="display:none">
+<a href="https://news.google.com/search?q=Egyptian%20Exchange%20EGX&hl=en&gl=EG&ceid=EG:en" target="_blank" rel="noopener">Egypt market news ↗</a>
+<a href="https://news.google.com/search?q=%D8%A7%D9%84%D8%A8%D9%88%D8%B1%D8%B5%D8%A9%20%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%8A%D8%A9&hl=ar&gl=EG&ceid=EG:ar" target="_blank" rel="noopener">أخبار البورصة المصرية ↗</a>
+<a id="company" target="_blank" rel="noopener"></a></footer><p role="status" id="msg"></p><div id="pane"></div>
+<footer><a id="direct" target="_blank" rel="noopener">Open chart ↗</a><a href="https://www.tradingview.com/markets/stocks-egypt/market-movers-all-stocks/" target="_blank" rel="noopener">All EGX stocks ↗</a><a href="https://www.tradingview.com/markets/stocks-egypt/news/" target="_blank" rel="noopener">Egypt news ↗</a><a href="https://www.mubasher.info/markets/EGX" target="_blank" rel="noopener" lang="ar">مباشر مصر ↗</a></footer>
+<p>Internet required. Coverage and quote times vary by symbol. If an embedded panel is unavailable, use the source links above. No orders are sent.</p>
+</main><script>
+const el=id=>document.getElementById(id),valid=s=>typeof s==='string'&&/^[A-Z0-9._]{1,18}$/.test(s);
+let favorites=['EGX30','COMI','TMGH','SWDY','ABUK','HRHO','EAST','ETEL'],sym='EGX30',tab='chart',lang='en',generation=0;
+try{let saved=JSON.parse(localStorage.getItem('et-egx-list'));if(Array.isArray(saved))favorites=saved.filter(valid).slice(0,25)}catch{}
+function select(s){sym=s;tab=tab==='news'?'news':'chart';render()}
+function render(){
+let gen=++generation;el('msg').textContent='';el('ticker').value=sym;
+el('star').textContent=favorites.includes(sym)?'★':'☆';
+el('favorites').replaceChildren(...favorites.map(s=>{let b=document.createElement('button');b.textContent=s;b.setAttribute('aria-pressed',s===sym);b.onclick=()=>select(s);return b}));
+document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
+el('sources').style.display=tab==='news'?'flex':'none';
+el('company').textContent=sym+' on Mubasher ↗';
+el('company').href=sym==='EGX30'?'https://english.mubasher.info/markets/EGX':'https://english.mubasher.info/markets/EGX/stocks/'+sym+'/news';
+el('period').hidden=tab!=='chart';
+el('direct').href='https://www.tradingview.com/symbols/EGX-'+sym+'/';
+const symbol='EGX:'+sym;
+let [widget,title,options]={
+chart:['advanced-chart',symbol,{autosize:true,symbol,interval:el('period').value,timezone:'Africa/Cairo',theme:'dark',style:'1',hide_side_toolbar:innerWidth<650,allow_symbol_change:false,withdateranges:true,studies:['STD;Volume']}],
+stocks:['screener','Egypt · Stocks',{width:'100%',height:'100%',defaultColumn:'overview',defaultScreen:'general',market:'egypt',showToolbar:true,colorTheme:'dark'}],
+news:['timeline',sym+' · Headlines',{feedMode:'symbol',symbol,colorTheme:'dark',isTransparent:false,displayMode:'regular',width:'100%',height:'100%'}],
+list:['market-overview','Saved symbols',{colorTheme:'dark',dateRange:'1M',showChart:true,showSymbolLogo:true,width:'100%',height:'100%',tabs:[{title:'Egypt',symbols:favorites.map(s=>({s:'EGX:'+s,d:s}))}]}]
+}[tab];
+el('title').textContent=title;
+let pane=el('pane');pane.replaceChildren();
+if(tab==='list'&&!favorites.length){pane.textContent='Select a ticker and tap ☆ to save it.';return}
+let box=document.createElement('div');box.className='tradingview-widget-container';
+box.innerHTML='<div class="tradingview-widget-container__widget"></div><div class="tradingview-widget-copyright"><a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank"><span class="blue-text">Track all markets on TradingView</span></a></div>';
+pane.append(box);
+let script=document.createElement('script');script.async=true;script.src='https://s3.tradingview.com/external-embedding/embed-widget-'+widget+'.js';
+script.textContent=JSON.stringify({...options,locale:lang});
+function fail(){if(gen===generation)el('msg').textContent='Market panel unavailable. Try refresh or use the links below.'}
+script.onerror=fail;box.append(script);setTimeout(()=>{if(!box.querySelector('iframe'))fail()},14000)
+}
+el('search').onsubmit=e=>{e.preventDefault();let s=el('ticker').value.trim().toUpperCase();if(valid(s))select(s)};
+el('star').onclick=()=>{let s=el('ticker').value.trim().toUpperCase();if(!valid(s)){el('ticker').reportValidity();return}sym=s;if(favorites.includes(s))favorites=favorites.filter(x=>x!==s);else if(favorites.length<25)favorites.push(s);else{el('msg').textContent='Remove a saved ticker before adding another.';return}render();try{localStorage.setItem('et-egx-list',JSON.stringify(favorites))}catch{el('msg').textContent='Watchlist saved for this session only.'}};
+el('lang').onclick=()=>{lang=lang==='en'?'ar':'en';el('lang').textContent=lang==='en'?'عربي':'EN';render()};
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});el('period').onchange=render;el('refresh').onclick=render;render();
+</script></body></html>

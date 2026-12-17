@@ -1,3 +1,4 @@
+import 'market_mobile.dart' if (dart.library.js_interop) 'market_web.dart';
 import 'dart:typed_data';
 import 'palette.dart';
 import 'dart:ui';
@@ -106,7 +107,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _index = 0;
+  int _index = 5;
   AppSettings _settings = const AppSettings();
   List<Position> _positions = [];
   List<ScannerSetup> _setups = EasyTradeApi.sandboxSetups();
@@ -249,6 +250,7 @@ class _HomeShellState extends State<HomeShell> {
           _toast('Sandbox data restored');
         },
       ),
+      if (_index == 5) const EgyptMarket() else const SizedBox.shrink(),
     ];
 
     final wide = MediaQuery.sizeOf(context).width >= 880;
@@ -273,7 +275,9 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         actions: [
-          Padding(
+          if (_index == 5)
+            const Padding(padding: EdgeInsets.only(right: 16),child: Text('EGX  /  DELAYED',style: TextStyle(color: Palette.rose,fontSize:11,fontWeight:FontWeight.bold)))
+          else Padding(
             padding: const EdgeInsets.only(right: 12),
             child: InkWell(
               onTap: () => _syncRemote(silent: false),
@@ -333,6 +337,7 @@ class _HomeShellState extends State<HomeShell> {
             NavigationRailDestination(icon: Icon(Icons.calculate_outlined),label: Text('Risk & Fees')),
             NavigationRailDestination(icon: Icon(Icons.auto_awesome_outlined),label: Text('AI Chat')),
             NavigationRailDestination(icon: Icon(Icons.tune),label: Text('Settings')),
+            NavigationRailDestination(icon: Icon(Icons.show_chart),label: Text('EGX')),
           ],
         ),
         Expanded(child: Center(child: ConstrainedBox(
@@ -368,12 +373,12 @@ class _HomeShellState extends State<HomeShell> {
             NavigationDestination(
               icon: Icon(Icons.radar_outlined),
               selectedIcon: Icon(Icons.radar_rounded),
-              label: 'Scanner',
+              label: 'Scan',
             ),
             NavigationDestination(
               icon: Icon(Icons.calculate_outlined),
               selectedIcon: Icon(Icons.calculate_rounded),
-              label: 'Risk & Fee',
+              label: 'Risk',
             ),
             NavigationDestination(
               icon: Icon(Icons.document_scanner_outlined),
@@ -385,6 +390,7 @@ class _HomeShellState extends State<HomeShell> {
               selectedIcon: Icon(Icons.tune_rounded),
               label: 'Settings',
             ),
+            NavigationDestination(icon: Icon(Icons.show_chart),label: 'EGX'),
           ],
         ),
       ),
