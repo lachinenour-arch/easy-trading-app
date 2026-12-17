@@ -1,3 +1,4 @@
+import 'guard.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -158,7 +159,7 @@ class EasyTradeApi {
           const Duration(seconds: 4),
         );
     if (resp.statusCode == 200) {
-      return jsonDecode(resp.body) as Map<String, dynamic>;
+      return jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     }
     throw Exception('HTTP ${resp.statusCode}');
   }
@@ -170,8 +171,8 @@ class EasyTradeApi {
           const Duration(seconds: 5),
         );
     if (resp.statusCode == 200) {
-      final data = jsonDecode(resp.body);
-      final items = (data is Map ? data['positions'] : data) as List<dynamic>;
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      final items = engineRows(data, 'positions');
       return items
           .map((e) => Position.fromJson(e as Map<String, dynamic>))
           .toList();
@@ -186,8 +187,8 @@ class EasyTradeApi {
           const Duration(seconds: 5),
         );
     if (resp.statusCode == 200) {
-      final data = jsonDecode(resp.body);
-      final items = (data is Map ? data['setups'] : data) as List<dynamic>;
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      final items = engineRows(data, 'setups');
       return items
           .map((e) => ScannerSetup.fromJson(e as Map<String, dynamic>))
           .toList();

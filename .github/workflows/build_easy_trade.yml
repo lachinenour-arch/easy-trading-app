@@ -3,7 +3,7 @@ name: Build Easy Trade Mobile App
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, upgrade/easy-trade-assistant ]
 
 jobs:
   build-android:
@@ -34,6 +34,10 @@ jobs:
           flutter pub get
           dart run flutter_launcher_icons
 
+      - name: Run regression tests
+        run: |
+          python3 -m unittest discover -s ../backend
+          flutter test test/guard_test.dart
       - name: Build Android Release APK
         run: flutter build apk --release
 
@@ -41,9 +45,11 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           path: easy_trade_mobile/build/app/outputs/flutter-apk/app-release.apk
-          archive: false
+          name: easy-trade-android
+          if-no-files-found: error
 
   build-ios-unsigned:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
     defaults:
       run:
