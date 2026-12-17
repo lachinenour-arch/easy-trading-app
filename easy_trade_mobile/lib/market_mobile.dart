@@ -33,3 +33,29 @@ class _MarketState extends State<EgyptMarket> {
   @override
   Widget build(BuildContext context)=>WebViewWidget(controller:controller);
 }
+
+class OnlineMarket extends StatefulWidget {
+  const OnlineMarket({super.key});
+  @override
+  State<OnlineMarket> createState()=>_OnlineState();
+}
+class _OnlineState extends State<OnlineMarket>{
+  final view=WebViewController();
+  bool failed=false;
+  @override
+  void initState(){super.initState();openMarket();}
+  Future<void> openMarket() async {
+    await view.setJavaScriptMode(JavaScriptMode.unrestricted);
+    await view.setNavigationDelegate(NavigationDelegate(
+      onWebResourceError:(e){if(e.isForMainFrame==true && mounted)setState(()=>failed=true);},
+      onNavigationRequest:(r) async {
+        final u=Uri.tryParse(r.url);
+        if(!r.isMainFrame || (u!=null && u.scheme=='https' && {'www.egx.news','egx.news'}.contains(u.host)))return NavigationDecision.navigate;
+        if(u!=null && u.scheme=='https')await launchUrl(u,mode:LaunchMode.externalApplication);
+        return NavigationDecision.prevent;
+      }));
+    if(mounted)await view.loadRequest(Uri.parse('https://www.egx.news/en'),headers:{'Cache-Control':'no-cache'});
+  }
+  @override
+  Widget build(BuildContext context)=>failed?Center(child:TextButton(onPressed:(){setState(()=>failed=false);openMarket();},child:const Text('Markets unavailable. Retry connection'))):WebViewWidget(controller:view);
+}

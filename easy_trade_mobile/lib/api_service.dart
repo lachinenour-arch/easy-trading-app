@@ -13,7 +13,7 @@ class EasyTradeApi {
   static const _kEquity = 'et_equity';
   static const _kRiskPct = 'et_risk_pct';
   static const _kWaived = 'et_waived';
-  static const _kPositions = 'et_positions_json';
+
 
   static Future<AppSettings> loadSettings() async {
     final proxy = await _prefs.getString(_kProxy);
@@ -38,62 +38,6 @@ class EasyTradeApi {
     await _prefs.setBool(_kWaived, s.traderPlanWaived);
   }
 
-  static List<Position> sandboxPositions() => const [
-        Position(
-          id: 'demo-comi',
-          symbol: 'COMI',
-          name: 'Commercial Intl Bank',
-          shares: 120,
-          entryPrice: 92.40,
-          currentPrice: 95.80,
-          stopLoss: 89.50,
-          takeProfit: 101.00,
-          settlement: 'T1/T2',
-        ),
-        Position(
-          id: 'demo-tmgh',
-          symbol: 'TMGH',
-          name: 'Talaat Moustafa Group',
-          shares: 250,
-          entryPrice: 54.10,
-          currentPrice: 56.30,
-          stopLoss: 51.80,
-          takeProfit: 61.00,
-          settlement: 'T1/T2',
-        ),
-        Position(
-          id: 'demo-swdy',
-          symbol: 'SWDY',
-          name: 'Elsewedy Electric',
-          shares: 100,
-          entryPrice: 83.20,
-          currentPrice: 81.90,
-          stopLoss: 79.40,
-          takeProfit: 90.50,
-          settlement: 'T0',
-        ),
-      ];
-
-  static Future<List<Position>> loadLocalPositions() async {
-    final raw = await _prefs.getString(_kPositions);
-    if (raw == null || raw.isEmpty) return sandboxPositions();
-    try {
-      final list = jsonDecode(raw) as List<dynamic>;
-      return list
-          .map((e) => Position.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } catch (_) {
-      return sandboxPositions();
-    }
-  }
-
-  static Future<void> saveLocalPositions(List<Position> list) async {
-    await _prefs.setString(
-      _kPositions,
-      jsonEncode(list.map((p) => p.toJson()).toList()),
-    );
-  }
-
   static Map<String, String> _headers(AppSettings s) => {
         'Content-Type': 'application/json',
         if (s.apiToken.isNotEmpty) 'Authorization': 'Bearer ${s.apiToken}',
@@ -110,10 +54,9 @@ class EasyTradeApi {
     throw Exception('HTTP ${resp.statusCode}');
   }
 
-  static Future<Map<String,dynamic>> scan(AppSettings s, String? csv) async {
+  static Future<Map<String,dynamic>> scan(AppSettings s) async {
     final uri=Uri.parse(s.proxyUrl.replaceFirst(RegExp(r'/+$'),'')+'/api/scan');
-    final response=await (csv==null ? http.get(uri,headers:_headers(s))
-      : http.post(uri,headers:_headers(s),body:jsonEncode({'bars':csv})))
+    final response=await http.get(uri,headers:_headers(s))
         .timeout(const Duration(seconds:12));
     if(response.statusCode!=200) throw const FormatException('Invalid feed');
     return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String,dynamic>;

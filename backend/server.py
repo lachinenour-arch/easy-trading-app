@@ -21,8 +21,9 @@ from pydantic import BaseModel, Field
 from typing import Literal
 from assistant_logic import chat_payload
 from engine import scan
-from pathlib import Path
+from datetime import datetime, timezone, timedelta
 import csv
+from zoneinfo import ZoneInfo
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite").strip()
@@ -91,7 +92,7 @@ def compute_egx_fees(req: FeeRequest) -> dict[str, Any]:
 async def health(authorization: str | None = Header(default=None)):
     _check_auth(authorization)
     return {"status":"ok","engine":"python","vision_configured":bool(GEMINI_API_KEY),
-            "file_configured":bool(os.getenv("EGX_CSV"))}
+            "feed_configured":bool(os.getenv("EGX_FEED_URL"))}
 
 
 @app.post("/api/fees/egx")
@@ -100,24 +101,34 @@ async def fees_egx(req: FeeRequest, authorization: str | None = Header(default=N
     return compute_egx_fees(req)
 
 
-class ScanInput(BaseModel):
-    bars: str = Field(max_length=2_000_000)
-
-
 @app.get("/api/scan")
-@app.post("/api/scan")
-def scan_market(req: ScanInput | None = None, authorization: str | None = Header(default=None)):
+async def scan_market(authorization: str | None = Header(default=None)):
     _check_auth(authorization)
+    url=os.getenv("EGX_FEED_URL","")
+    if not url.startswith("https://"):
+        raise HTTPException(503, "Online feed not configured")
+    headers={"Cache-Control":"no-cache"}
+    token=os.getenv("EGX_FEED_TOKEN")
+    if token:
+        headers["Authorization"]="Bearer "+token
     try:
-        if req is not None:
-            return scan(req.bars)
-        path=os.getenv("EGX_CSV")
-        if not path:
-            return {"source":"engine","setups":[],"prices":{},"symbols":0,"asOf":None}
-        with Path(path).open(encoding="utf-8-sig") as f:
-            return scan(f.read(2_000_001))
-    except (ValueError, TypeError, OSError, csv.Error) as exc:
-        raise HTTPException(422, "Invalid daily bars. Check fields, dates and prices.") from exc
+        async with httpx.AsyncClient(timeout=8) as client:
+            response=await client.get(url,headers=headers)
+            response.raise_for_status()
+        payload=response.json()
+        if payload["exchange"]!="EGX" or payload["currency"]!="EGP" or payload["realtime"] is not True:
+            raise ValueError()
+        stamp=datetime.fromisoformat(payload["asOf"])
+        age=datetime.now(timezone.utc)-stamp
+        if not timedelta(seconds=-5)<=age<=timedelta(seconds=60):
+            raise ValueError()
+        result=scan(payload["bars"])
+        if any(v["date"]!=stamp.astimezone(ZoneInfo("Africa/Cairo")).date().isoformat() for v in result["prices"].values()):
+            raise ValueError()
+        result["asOf"]=stamp.isoformat()
+        return result
+    except (ValueError, TypeError, KeyError, AttributeError, httpx.HTTPError, csv.Error):
+        raise HTTPException(502, "Online prices unavailable or out of date") from None
 
 
 @app.post("/api/vision/analyze")

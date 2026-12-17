@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:url_launcher/url_launcher.dart';
 import 'market_mobile.dart' if (dart.library.js_interop) 'market_web.dart';
 import 'dart:typed_data';
 import 'palette.dart';
@@ -107,7 +109,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _index = 5;
+  int _index = 6;
   AppSettings _settings = const AppSettings();
   List<Position> _positions = [];
   List<ScannerSetup> _setups = [];
@@ -119,15 +121,18 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _bootstrap();
+    _ticker=Timer.periodic(const Duration(seconds:30),(_){
+      if(mounted && !_loading && !_syncing && _index<2) _syncRemote(silent:true);
+    });
   }
 
   Future<void> _bootstrap() async {
     final s = await EasyTradeApi.loadSettings();
-    final local = await EasyTradeApi.loadLocalPositions();
+
     if (!mounted) return;
     setState(() {
       _settings = s;
-      _positions = local;
+
       _loading = false;
     });
     await _syncRemote(silent: true);
@@ -136,30 +141,17 @@ class _HomeShellState extends State<HomeShell> {
   bool _syncing = false;
 
   String _scanStatus = 'Checking Python server…';
-  String? _bars;
-  Future<void> _importBars() async {
-    final field=TextEditingController();
-    final value=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
-      title:const Text('Scan daily prices'),
-      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-        const Text('Paste at least six daily rows per symbol, oldest or newest first. Only market bars are sent to your configured Python server.'),
-        const SelectableText('symbol,date,open,high,low,close,volume\nABC,2025-01-02,10,11,9,10,200'),
-        TextField(controller:field,minLines:4,maxLines:9,decoration:const InputDecoration(labelText:'CSV including header')),
-      ])),
-      actions:[
-        TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),
-        TextButton(onPressed:()=>Navigator.pop(ctx,''),child:const Text('Server feed')),
-        FilledButton(onPressed:(){if(field.text.trim().isNotEmpty)Navigator.pop(ctx,field.text.trim());},child:const Text('Scan')),
-      ]));
-    if(value==null || !mounted)return;
-    _bars=value.isEmpty?null:value;
-    await _syncRemote();
+  Timer? _ticker;
+  Map<String,dynamic> _prices={};
+  @override
+  void dispose(){
+    _ticker?.cancel();
+    super.dispose();
   }
-
   Future<void> _syncRemote({bool silent = false}) async {
     final version=++_syncVersion;
     final settings=_settings;
-    setState((){_syncing=true;_setups=[];_engineOnline=false;_scanStatus='Checking Python server…';});
+    setState((){_prices={};_syncing=true;_setups=[];_engineOnline=false;_scanStatus='Checking Python server…';});
     bool ok=false;
     try {
       if(settings.proxyUrl.isEmpty) throw const FormatException();
@@ -167,20 +159,21 @@ class _HomeShellState extends State<HomeShell> {
       if(!mounted||version!=_syncVersion)return;
       if(!engineReady(health))throw const FormatException();
       ok=true;
-      final result=await EasyTradeApi.scan(settings,_bars);
+      if(health['feed_configured']!=true) throw const FormatException();
+      final result=await EasyTradeApi.scan(settings);
       final items=engineRows(result,'setups').map((v)=>ScannerSetup.fromJson(v as Map<String,dynamic>)).toList();
       if(!mounted||version!=_syncVersion)return;
       setState((){
         _engineOnline=true;
         _setups=items;
-        _scanStatus=result['symbols']==0?'No price file. Paste daily CSV to scan.':
-          '${result["symbols"]} symbols · earliest latest close ${result["asOf"]} · ${items.length} matches';
+        _prices=result['prices'] as Map<String,dynamic>;
+        _scanStatus='EGX · ${result["symbols"]} stocks · ${DateTime.parse(result["asOf"]).toLocal()}';
       });
     } catch(_){
       if(!mounted||version!=_syncVersion)return;
       setState((){
         _engineOnline=ok;
-        _scanStatus=ok?'Scan failed. Check the CSV format and six dates per symbol.':'Python unavailable. Check Settings. EGX connects separately.';
+        _scanStatus=ok?'No fresh price feed. Open Markets for EGX.news.':'Feed unavailable. Markets connects directly to EGX.news.';
       });
     } finally {
       if(mounted&&version==_syncVersion){
@@ -203,13 +196,11 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _addPosition(Position p) async {
 
     setState(() => _positions = [p, ..._positions]);
-    await EasyTradeApi.saveLocalPositions(_positions);
     _toast('Added ${p.symbol}');
   }
 
   Future<void> _deletePosition(String id) async {
     setState(() => _positions = _positions.where((e) => e.id != id).toList());
-    await EasyTradeApi.saveLocalPositions(_positions);
   }
 
   void _sendToRiskDesk(ScannerSetup setup) {
@@ -230,15 +221,16 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     final pages = [
-      DeskTab(
+      if (_prices.isEmpty) const SizedBox.shrink() else DeskTab(
+        quotes:_prices,
         settings: _settings,
-        positions: _positions,
+        positions: [for(final p in _positions) if(_prices.containsKey(p.symbol)) Position.fromJson({...p.toJson(),'currentPrice':_prices[p.symbol]['close']})],
         engineOnline: false,
         onRefresh: () => _syncRemote(silent: false),
         onAddPosition: _addPosition,
         onDeletePosition: _deletePosition,
       ),
-      ScannerTab(
+      if (_prices.isEmpty) const SizedBox.shrink() else ScannerTab(
         setups: _setups,
         engineOnline: _engineOnline,
         onRefresh: () => _syncRemote(silent: false),
@@ -255,24 +247,13 @@ class _HomeShellState extends State<HomeShell> {
         onSaved: (updated) async {
           await EasyTradeApi.saveSettings(updated);
           if (!mounted) return;
-          setState(() { _settings = updated; _bars=null; });
+          setState(() { _settings = updated; _positions=[]; });
           _toast('Settings saved');
           await _syncRemote(silent: false);
         },
-        onResetSandbox: () async {
-
-          final demo = EasyTradeApi.sandboxPositions();
-          await EasyTradeApi.saveLocalPositions(demo);
-          if (!mounted) return;
-          setState(() {
-
-            _positions = demo;
-
-          });
-          _toast('Sandbox data restored');
-        },
       ),
       if (_index == 5) const EgyptMarket() else const SizedBox.shrink(),
+      if (_index == 6) const OnlineMarket() else const SizedBox.shrink(),
     ];
 
     final wide = MediaQuery.sizeOf(context).width >= 880;
@@ -297,7 +278,7 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         actions: [
-          if (_index == 5)
+          if (_index == 6) TextButton.icon(onPressed:()=>launchUrl(Uri.parse('https://www.egx.news/en'),mode:LaunchMode.externalApplication),icon:const Icon(Icons.open_in_new,size:16),label:const Text('EGX.news')) else if (_index == 5)
             const Padding(padding: EdgeInsets.only(right: 16),child: Text('EGX  /  DELAYED',style: TextStyle(color: Palette.rose,fontSize:11,fontWeight:FontWeight.bold)))
           else Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -347,8 +328,8 @@ class _HomeShellState extends State<HomeShell> {
       ),
       body: SafeArea(child: Row(children: [
         if (wide) NavigationRail(
-          extended: true, selectedIndex: _index,
-          onDestinationSelected: (i) => setState(() => _index = i),
+          scrollable: true, extended: true, selectedIndex: _index,
+          onDestinationSelected: (i) {setState(() => _index = i);if(i<2)_syncRemote(silent:true);},
           backgroundColor: Palette.surface,
           indicatorColor: Palette.surfaceAlt,
           selectedIconTheme: const IconThemeData(color: Palette.text),
@@ -359,7 +340,8 @@ class _HomeShellState extends State<HomeShell> {
             NavigationRailDestination(icon: Icon(Icons.calculate_outlined),label: Text('Risk & Fees')),
             NavigationRailDestination(icon: Icon(Icons.auto_awesome_outlined),label: Text('AI Chat')),
             NavigationRailDestination(icon: Icon(Icons.tune),label: Text('Settings')),
-            NavigationRailDestination(icon: Icon(Icons.show_chart),label: Text('EGX')),
+            NavigationRailDestination(icon: Icon(Icons.show_chart),label: Text('Charts')),
+            NavigationRailDestination(icon: Icon(Icons.public),label: Text('Markets')),
           ],
         ),
         Expanded(child: Center(child: ConstrainedBox(
@@ -371,11 +353,11 @@ class _HomeShellState extends State<HomeShell> {
           child: ListTile(
             leading: Icon(_engineOnline ? Icons.cloud_done_outlined : Icons.science_outlined,
               color: _engineOnline ? Palette.accent : Palette.notice),
-            title: Text(_index==0?'Practice portfolio':_engineOnline?'Python scanner':'Scanner'),
-            subtitle: Text(_index==0?'Saved locally · manually entered prices':_scanStatus),
+            title: Text(_index==0?'Portfolio · this session':'Python scanner'),
+            subtitle: Text(_scanStatus),
             trailing: IconButton(tooltip: 'Refresh data', icon: const Icon(Icons.refresh), onPressed: _syncing ? null : () => _syncRemote()),
           )),
-        if(_index==1) TextButton.icon(onPressed:_syncing?null:_importBars,icon:const Icon(Icons.upload_file),label:const Text('Import daily CSV or use server feed')),
+        if(_index<2 && _prices.isEmpty && !_syncing) TextButton(onPressed:()=>setState(()=>_index=6),child:const Text('Open online markets')),
         Expanded(child: IndexedStack(index: _index, children: pages)),
           ]),
         ))),
@@ -385,8 +367,9 @@ class _HomeShellState extends State<HomeShell> {
           border: Border(top: BorderSide(color: Palette.border, width: 0.8)),
         ),
         child: NavigationBar(
+          labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
           selectedIndex: _index,
-          onDestinationSelected: (i) => setState(() => _index = i),
+          onDestinationSelected: (i) {setState(() => _index = i);if(i<2)_syncRemote(silent:true);},
           destinations: const [
             NavigationDestination(
               icon: Icon(Icons.dashboard_outlined),
@@ -413,7 +396,8 @@ class _HomeShellState extends State<HomeShell> {
               selectedIcon: Icon(Icons.tune_rounded),
               label: 'Settings',
             ),
-            NavigationDestination(icon: Icon(Icons.show_chart),label: 'EGX'),
+            NavigationDestination(icon: Icon(Icons.show_chart),label: 'Charts'),
+            NavigationDestination(icon:Icon(Icons.public),label:'Markets'),
           ],
         ),
       ),
@@ -425,6 +409,7 @@ class _HomeShellState extends State<HomeShell> {
 // TAB 1: DESK (Portfolio / Positions)
 // ---------------------------------------------------------------------------
 class DeskTab extends StatelessWidget {
+  final Map<String,dynamic> quotes;
   final AppSettings settings;
   final List<Position> positions;
   final bool engineOnline;
@@ -433,6 +418,7 @@ class DeskTab extends StatelessWidget {
   final Future<void> Function(String) onDeletePosition;
 
   const DeskTab({
+    required this.quotes,
     super.key,
     required this.settings,
     required this.positions,
@@ -446,7 +432,7 @@ class DeskTab extends StatelessWidget {
     final symCtrl = TextEditingController();
     final sharesCtrl = TextEditingController(text: '100');
     final entryCtrl = TextEditingController();
-    final currentCtrl = TextEditingController();
+
     final stopCtrl = TextEditingController();
     final targetCtrl = TextEditingController();
     String settlement = 'T1/T2';
@@ -508,16 +494,6 @@ class DeskTab extends StatelessWidget {
                             const InputDecoration(labelText: 'Entry (EGP)'),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: currentCtrl,
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
-                        decoration:
-                            const InputDecoration(labelText: 'Last (EGP)'),
-                      ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -559,9 +535,10 @@ class DeskTab extends StatelessWidget {
                     final sym = symCtrl.text.trim().toUpperCase();
                     final shares = int.tryParse(sharesCtrl.text) ?? 0;
                     final entry = double.tryParse(entryCtrl.text) ?? 0;
-                    final last = double.tryParse(currentCtrl.text) ?? entry;
+                    final last=(quotes[sym]?['close'] as num?)?.toDouble();
+                    if(last==null){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No quote for this symbol.')));return;}
                     if (sym.isEmpty || shares <= 0 || !positive(entryCtrl.text) ||
-                        [currentCtrl,stopCtrl,targetCtrl].any((field)=>field.text.isNotEmpty && !positive(field.text))) {
+                        [stopCtrl,targetCtrl].any((field)=>field.text.isNotEmpty && !positive(field.text))) {
                       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Check the symbol, quantity and prices.')));
                       return;
                     }
@@ -679,7 +656,7 @@ class DeskTab extends StatelessWidget {
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Practice data only. Open EGX for delayed market prices.',
+                      'Only positions with current quotes are shown. No orders are placed.',
                       style: TextStyle(fontSize: 12, color: Palette.text),
                     ),
                   ),
@@ -1494,13 +1471,13 @@ class _VisionTabState extends State<VisionTab> {
 class SettingsTab extends StatefulWidget {
   final AppSettings settings;
   final Future<void> Function(AppSettings) onSaved;
-  final Future<void> Function() onResetSandbox;
+
 
   const SettingsTab({
     super.key,
     required this.settings,
     required this.onSaved,
-    required this.onResetSandbox,
+
   });
 
   @override
@@ -1622,10 +1599,6 @@ class _SettingsTabState extends State<SettingsTab> {
                 label: const Text('Save & Test Connection'),
               ),
               const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: widget.onResetSandbox,
-                child: const Text('Reset Sandbox Sample Positions'),
-              ),
             ],
           ),
         ),
