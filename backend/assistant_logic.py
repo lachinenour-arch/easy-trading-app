@@ -1,6 +1,6 @@
 def engine_payload(data, key):
     if isinstance(data, dict):
-        if data.get("source", "engine") not in ("engine", "cpp", "live"):
+        if data.get("source", "engine") not in ("engine",):
             raise ValueError("Not engine data")
         data = data.get(key)
     if not isinstance(data, list) or any(

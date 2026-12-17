@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'guard.dart';
+
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,7 +9,6 @@ class EasyTradeApi {
   static final SharedPreferencesAsync _prefs = SharedPreferencesAsync();
 
   static const _kProxy = 'et_proxy_url';
-  static const _kCpp = 'et_cpp_url';
   static const _kToken = 'et_api_token';
   static const _kEquity = 'et_equity';
   static const _kRiskPct = 'et_risk_pct';
@@ -18,14 +17,12 @@ class EasyTradeApi {
 
   static Future<AppSettings> loadSettings() async {
     final proxy = await _prefs.getString(_kProxy);
-    final cpp = await _prefs.getString(_kCpp);
     final token = kIsWeb ? null : await _prefs.getString(_kToken);
     final equity = await _prefs.getDouble(_kEquity);
     final riskPct = await _prefs.getDouble(_kRiskPct);
     final waived = await _prefs.getBool(_kWaived);
     return AppSettings(
-      proxyUrl: proxy ?? 'http://192.168.1.100:8000',
-      cppEngineUrl: cpp ?? 'http://192.168.1.100:8080',
+      proxyUrl: kIsWeb && Uri.base.origin == 'http://127.0.0.1:8740' ? Uri.base.origin : (proxy ?? (kIsWeb ? Uri.base.origin : '')),
       apiToken: token ?? '',
       accountEquity: equity ?? 50000.0,
       defaultRiskPct: riskPct ?? 1.5,
@@ -35,7 +32,6 @@ class EasyTradeApi {
 
   static Future<void> saveSettings(AppSettings s) async {
     await _prefs.setString(_kProxy, s.proxyUrl.trim());
-    await _prefs.setString(_kCpp, s.cppEngineUrl.trim());
     if (!kIsWeb) await _prefs.setString(_kToken, s.apiToken.trim());
     await _prefs.setDouble(_kEquity, s.accountEquity);
     await _prefs.setDouble(_kRiskPct, s.defaultRiskPct);
@@ -78,57 +74,6 @@ class EasyTradeApi {
         ),
       ];
 
-  static List<ScannerSetup> sandboxSetups() => const [
-        ScannerSetup(
-          symbol: 'COMI',
-          name: 'Commercial Intl Bank',
-          setupType: 'ORB',
-          bias: 'LONG',
-          price: 95.80,
-          entry: 96.00,
-          stopLoss: 93.40,
-          target: 102.50,
-          confidence: 86,
-          note: 'Opening-range breakout above prior session high with steady volume.',
-        ),
-        ScannerSetup(
-          symbol: 'ABUK',
-          name: 'Abu Qir Fertilizers',
-          setupType: 'VWAP',
-          bias: 'LONG',
-          price: 59.40,
-          entry: 59.50,
-          stopLoss: 57.60,
-          target: 64.20,
-          confidence: 81,
-          note: 'Clean VWAP reclaim on pullback; tight risk box below session low.',
-        ),
-        ScannerSetup(
-          symbol: 'HRHO',
-          name: 'EFG Holding',
-          setupType: 'FLAG',
-          bias: 'LONG',
-          price: 24.85,
-          entry: 25.00,
-          stopLoss: 23.90,
-          target: 27.60,
-          confidence: 78,
-          note: 'Bull flag consolidation holding 50% impulse retracement.',
-        ),
-        ScannerSetup(
-          symbol: 'EAST',
-          name: 'Eastern Company',
-          setupType: 'BOUNCE',
-          bias: 'LONG',
-          price: 31.10,
-          entry: 31.25,
-          stopLoss: 29.85,
-          target: 34.40,
-          confidence: 73,
-          note: 'Liquidity sweep under intraday support followed by reclaim candle.',
-        ),
-      ];
-
   static Future<List<Position>> loadLocalPositions() async {
     final raw = await _prefs.getString(_kPositions);
     if (raw == null || raw.isEmpty) return sandboxPositions();
@@ -165,36 +110,13 @@ class EasyTradeApi {
     throw Exception('HTTP ${resp.statusCode}');
   }
 
-  static Future<List<Position>> fetchPositions(AppSettings s) async {
-    final uri =
-        Uri.parse('${s.proxyUrl.replaceAll(RegExp(r"/+$"), "")}/api/positions');
-    final resp = await http.get(uri, headers: _headers(s)).timeout(
-          const Duration(seconds: 5),
-        );
-    if (resp.statusCode == 200) {
-      final data = jsonDecode(utf8.decode(resp.bodyBytes));
-      final items = engineRows(data, 'positions');
-      return items
-          .map((e) => Position.fromJson(e as Map<String, dynamic>))
-          .toList();
-    }
-    throw Exception('Positions HTTP ${resp.statusCode}');
-  }
-
-  static Future<List<ScannerSetup>> fetchScans(AppSettings s) async {
-    final uri =
-        Uri.parse('${s.proxyUrl.replaceAll(RegExp(r"/+$"), "")}/api/scan');
-    final resp = await http.get(uri, headers: _headers(s)).timeout(
-          const Duration(seconds: 5),
-        );
-    if (resp.statusCode == 200) {
-      final data = jsonDecode(utf8.decode(resp.bodyBytes));
-      final items = engineRows(data, 'setups');
-      return items
-          .map((e) => ScannerSetup.fromJson(e as Map<String, dynamic>))
-          .toList();
-    }
-    throw Exception('Scan HTTP ${resp.statusCode}');
+  static Future<Map<String,dynamic>> scan(AppSettings s, String? csv) async {
+    final uri=Uri.parse(s.proxyUrl.replaceFirst(RegExp(r'/+$'),'')+'/api/scan');
+    final response=await (csv==null ? http.get(uri,headers:_headers(s))
+      : http.post(uri,headers:_headers(s),body:jsonEncode({'bars':csv})))
+        .timeout(const Duration(seconds:12));
+    if(response.statusCode!=200) throw const FormatException('Invalid feed');
+    return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String,dynamic>;
   }
 
   static Future<Map<String, dynamic>> analyzeChartImage({

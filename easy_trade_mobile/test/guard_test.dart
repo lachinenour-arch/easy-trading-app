@@ -7,8 +7,8 @@ void main(){
     expect(const EasyTradeApp(), isA<EasyTradeApp>());
   });
   test('proxy alone is insufficient',(){
-    expect(engineReady({'status':'ok','cpp_engine_online':false}),isFalse);
-    expect(engineReady({'status':'ok','cpp_engine_online':true}),isTrue);
+    expect(engineReady({'status':'ok','engine':null}),isFalse);
+    expect(engineReady({'status':'ok','engine':'python'}),isTrue);
     expect(()=>engineRows({'source':'sandbox','positions':[]},'positions'),throwsFormatException);
     expect(engineRows({'source':'engine','positions':[]},'positions'),isEmpty);
   });

@@ -4,9 +4,8 @@ Run on your PC so your phone can reach it over Wi-Fi:
     uvicorn server:app --host 0.0.0.0 --port 8000
 
 Environment variables:
-    CPP_ENGINE_URL  (default: http://127.0.0.1:8080)
     GEMINI_API_KEY  (optional: enables live chart screenshot analysis)
-    GEMINI_MODEL    (default: gemini-2.5-flash)
+    GEMINI_MODEL    (default: gemini-3.1-flash-lite)
     EASY_TRADE_TOKEN (optional: Bearer token guard)
 """
 from __future__ import annotations
@@ -20,11 +19,13 @@ from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from typing import Literal
-from assistant_logic import engine_payload, chat_payload
+from assistant_logic import chat_payload
+from engine import scan
+from pathlib import Path
+import csv
 
-CPP_ENGINE_URL = os.getenv("CPP_ENGINE_URL", "http://127.0.0.1:8080").rstrip("/")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite").strip()
 API_TOKEN = os.getenv("EASY_TRADE_TOKEN", "").strip()
 
 app = FastAPI(title="Easy Trade API Proxy", version="1.0.0")
@@ -86,76 +87,11 @@ def compute_egx_fees(req: FeeRequest) -> dict[str, Any]:
     }
 
 
-SANDBOX_POSITIONS = [
-    {
-        "id": "demo-comi",
-        "symbol": "COMI",
-        "name": "Commercial Intl Bank",
-        "shares": 120,
-        "entryPrice": 92.40,
-        "currentPrice": 95.80,
-        "stopLoss": 89.50,
-        "takeProfit": 101.00,
-        "settlement": "T1/T2",
-    },
-    {
-        "id": "demo-tmgh",
-        "symbol": "TMGH",
-        "name": "Talaat Moustafa Group",
-        "shares": 250,
-        "entryPrice": 54.10,
-        "currentPrice": 56.30,
-        "stopLoss": 51.80,
-        "takeProfit": 61.00,
-        "settlement": "T1/T2",
-    },
-]
-
-SANDBOX_SCANS = [
-    {
-        "symbol": "COMI",
-        "name": "Commercial Intl Bank",
-        "setupType": "ORB",
-        "bias": "LONG",
-        "price": 95.80,
-        "entry": 96.00,
-        "stopLoss": 93.40,
-        "target": 102.50,
-        "confidence": 86,
-        "note": "Sandbox sample: opening-range breakout above prior high.",
-    },
-    {
-        "symbol": "ABUK",
-        "name": "Abu Qir Fertilizers",
-        "setupType": "VWAP",
-        "bias": "LONG",
-        "price": 59.40,
-        "entry": 59.50,
-        "stopLoss": 57.60,
-        "target": 64.20,
-        "confidence": 81,
-        "note": "Sandbox sample: VWAP reclaim pullback.",
-    },
-]
-
-
 @app.get("/health")
 async def health(authorization: str | None = Header(default=None)):
     _check_auth(authorization)
-    cpp_ok = False
-    try:
-        async with httpx.AsyncClient(timeout=1.5) as client:
-            r = await client.get(f"{CPP_ENGINE_URL}/health")
-            cpp_ok = r.status_code == 200
-    except Exception:
-        cpp_ok = False
-    return {
-        "status": "ok",
-        "app": "Easy Trade",
-        "cpp_engine_url": CPP_ENGINE_URL,
-        "cpp_engine_online": cpp_ok,
-        "vision_configured": bool(GEMINI_API_KEY),
-    }
+    return {"status":"ok","engine":"python","vision_configured":bool(GEMINI_API_KEY),
+            "file_configured":bool(os.getenv("EGX_CSV"))}
 
 
 @app.post("/api/fees/egx")
@@ -164,30 +100,24 @@ async def fees_egx(req: FeeRequest, authorization: str | None = Header(default=N
     return compute_egx_fees(req)
 
 
-@app.get("/api/positions")
-async def get_positions(authorization: str | None = Header(default=None)):
-    _check_auth(authorization)
-    try:
-        async with httpx.AsyncClient(timeout=2.5) as client:
-            r = await client.get(f"{CPP_ENGINE_URL}/api/positions")
-            if r.status_code == 200:
-                return engine_payload(r.json(), "positions")
-    except Exception:
-        pass
-    return {"source": "sandbox", "positions": SANDBOX_POSITIONS}
+class ScanInput(BaseModel):
+    bars: str = Field(max_length=2_000_000)
 
 
 @app.get("/api/scan")
-async def get_scans(authorization: str | None = Header(default=None)):
+@app.post("/api/scan")
+def scan_market(req: ScanInput | None = None, authorization: str | None = Header(default=None)):
     _check_auth(authorization)
     try:
-        async with httpx.AsyncClient(timeout=2.5) as client:
-            r = await client.get(f"{CPP_ENGINE_URL}/api/scan")
-            if r.status_code == 200:
-                return engine_payload(r.json(), "setups")
-    except Exception:
-        pass
-    return {"source": "sandbox", "setups": SANDBOX_SCANS}
+        if req is not None:
+            return scan(req.bars)
+        path=os.getenv("EGX_CSV")
+        if not path:
+            return {"source":"engine","setups":[],"prices":{},"symbols":0,"asOf":None}
+        with Path(path).open(encoding="utf-8-sig") as f:
+            return scan(f.read(2_000_001))
+    except (ValueError, TypeError, OSError, csv.Error) as exc:
+        raise HTTPException(422, "Invalid daily bars. Check fields, dates and prices.") from exc
 
 
 @app.post("/api/vision/analyze")

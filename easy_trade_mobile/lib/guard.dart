@@ -1,4 +1,4 @@
-bool engineReady(Map health) => health['status']=='ok' && health['cpp_engine_online']==true;
+bool engineReady(Map health) => health['status']=='ok' && health['engine']=='python';
 
 List engineRows(dynamic data, String key) {
   if (data is! Map || data['source'] != 'engine' || data[key] is! List) {

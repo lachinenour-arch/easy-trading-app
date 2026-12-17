@@ -110,7 +110,7 @@ class _HomeShellState extends State<HomeShell> {
   int _index = 5;
   AppSettings _settings = const AppSettings();
   List<Position> _positions = [];
-  List<ScannerSetup> _setups = EasyTradeApi.sandboxSetups();
+  List<ScannerSetup> _setups = [];
   bool _engineOnline = false;
   bool _loading = true;
   ScannerSetup? _handoffSetup;
@@ -135,34 +135,58 @@ class _HomeShellState extends State<HomeShell> {
   int _syncVersion = 0;
   bool _syncing = false;
 
+  String _scanStatus = 'Checking Python server…';
+  String? _bars;
+  Future<void> _importBars() async {
+    final field=TextEditingController();
+    final value=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Scan daily prices'),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const Text('Paste at least six daily rows per symbol, oldest or newest first. Only market bars are sent to your configured Python server.'),
+        const SelectableText('symbol,date,open,high,low,close,volume\nABC,2025-01-02,10,11,9,10,200'),
+        TextField(controller:field,minLines:4,maxLines:9,decoration:const InputDecoration(labelText:'CSV including header')),
+      ])),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),
+        TextButton(onPressed:()=>Navigator.pop(ctx,''),child:const Text('Server feed')),
+        FilledButton(onPressed:(){if(field.text.trim().isNotEmpty)Navigator.pop(ctx,field.text.trim());},child:const Text('Scan')),
+      ]));
+    if(value==null || !mounted)return;
+    _bars=value.isEmpty?null:value;
+    await _syncRemote();
+  }
+
   Future<void> _syncRemote({bool silent = false}) async {
-    final version = ++_syncVersion;
-    final settings = _settings;
-    setState(() => _syncing = true);
+    final version=++_syncVersion;
+    final settings=_settings;
+    setState((){_syncing=true;_setups=[];_engineOnline=false;_scanStatus='Checking Python server…';});
+    bool ok=false;
     try {
-      final health = await EasyTradeApi.checkHealth(settings);
-      if (!engineReady(health)) throw const FormatException();
-      final positions = await EasyTradeApi.fetchPositions(settings);
-      final scans = await EasyTradeApi.fetchScans(settings);
-      if (!mounted || version != _syncVersion) return;
-      setState(() {
-        _positions = positions;
-        _setups = scans;
-        _engineOnline = true;
+      if(settings.proxyUrl.isEmpty) throw const FormatException();
+      final health=await EasyTradeApi.checkHealth(settings);
+      if(!mounted||version!=_syncVersion)return;
+      if(!engineReady(health))throw const FormatException();
+      ok=true;
+      final result=await EasyTradeApi.scan(settings,_bars);
+      final items=engineRows(result,'setups').map((v)=>ScannerSetup.fromJson(v as Map<String,dynamic>)).toList();
+      if(!mounted||version!=_syncVersion)return;
+      setState((){
+        _engineOnline=true;
+        _setups=items;
+        _scanStatus=result['symbols']==0?'No price file. Paste daily CSV to scan.':
+          '${result["symbols"]} symbols · earliest latest close ${result["asOf"]} · ${items.length} matches';
       });
-      if (!silent) _toast('Positions and scanner updated');
-    } catch (_) {
-      if (!mounted || version != _syncVersion) return;
-      final local = await EasyTradeApi.loadLocalPositions();
-      if (!mounted || version != _syncVersion) return;
-      setState(() {
-        _positions = local;
-        _setups = EasyTradeApi.sandboxSetups();
-        _engineOnline = false;
+    } catch(_){
+      if(!mounted||version!=_syncVersion)return;
+      setState((){
+        _engineOnline=ok;
+        _scanStatus=ok?'Scan failed. Check the CSV format and six dates per symbol.':'Python unavailable. Check Settings. EGX connects separately.';
       });
-      if (!silent) _toast('Sync failed. Showing local sandbox data.');
     } finally {
-      if (mounted && version == _syncVersion) setState(() => _syncing = false);
+      if(mounted&&version==_syncVersion){
+        setState(()=>_syncing=false);
+        if(!silent)_toast(_scanStatus);
+      }
     }
   }
 
@@ -177,7 +201,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _addPosition(Position p) async {
-    if (_engineOnline) return;
+
     setState(() => _positions = [p, ..._positions]);
     await EasyTradeApi.saveLocalPositions(_positions);
     _toast('Added ${p.symbol}');
@@ -209,7 +233,7 @@ class _HomeShellState extends State<HomeShell> {
       DeskTab(
         settings: _settings,
         positions: _positions,
-        engineOnline: _engineOnline,
+        engineOnline: false,
         onRefresh: () => _syncRemote(silent: false),
         onAddPosition: _addPosition,
         onDeletePosition: _deletePosition,
@@ -231,7 +255,7 @@ class _HomeShellState extends State<HomeShell> {
         onSaved: (updated) async {
           await EasyTradeApi.saveSettings(updated);
           if (!mounted) return;
-          setState(() => _settings = updated);
+          setState(() { _settings = updated; _bars=null; });
           _toast('Settings saved');
           await _syncRemote(silent: false);
         },
@@ -241,11 +265,9 @@ class _HomeShellState extends State<HomeShell> {
           await EasyTradeApi.saveLocalPositions(demo);
           if (!mounted) return;
           setState(() {
-            ++_syncVersion;
-            _engineOnline = false;
-            _syncing = false;
+
             _positions = demo;
-            _setups = EasyTradeApi.sandboxSetups();
+
           });
           _toast('Sandbox data restored');
         },
@@ -308,7 +330,7 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      _syncing ? 'SYNCING' : _engineOnline ? 'ENGINE' : 'SANDBOX',
+                      _syncing ? 'SYNCING' : _engineOnline ? 'PYTHON' : 'NO SERVER',
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
@@ -349,10 +371,11 @@ class _HomeShellState extends State<HomeShell> {
           child: ListTile(
             leading: Icon(_engineOnline ? Icons.cloud_done_outlined : Icons.science_outlined,
               color: _engineOnline ? Palette.accent : Palette.notice),
-            title: Text(_engineOnline ? 'Engine snapshot' : 'Practice workspace'),
-            subtitle: Text(_engineOnline ? 'Read only • Pull down to refresh' : 'Local data and sample setups'),
+            title: Text(_index==0?'Practice portfolio':_engineOnline?'Python scanner':'Scanner'),
+            subtitle: Text(_index==0?'Saved locally · manually entered prices':_scanStatus),
             trailing: IconButton(tooltip: 'Refresh data', icon: const Icon(Icons.refresh), onPressed: _syncing ? null : () => _syncRemote()),
           )),
+        if(_index==1) TextButton.icon(onPressed:_syncing?null:_importBars,icon:const Icon(Icons.upload_file),label:const Text('Import daily CSV or use server feed')),
         Expanded(child: IndexedStack(index: _index, children: pages)),
           ]),
         ))),
@@ -656,7 +679,7 @@ class DeskTab extends StatelessWidget {
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Sandbox sample data shown. Connect your Python proxy & C++17 engine in Settings to sync live positions.',
+                      'Practice data only. Open EGX for delayed market prices.',
                       style: TextStyle(fontSize: 12, color: Palette.text),
                     ),
                   ),
@@ -805,7 +828,7 @@ class ScannerTab extends StatefulWidget {
 
 class _ScannerTabState extends State<ScannerTab> {
   String _filter = 'ALL';
-  static const _filters = ['ALL', 'ORB', 'VWAP', 'FLAG', 'BOUNCE'];
+  static const _filters = ['ALL', 'BREAKOUT', 'RECLAIM', 'BOUNCE'];
 
   @override
   Widget build(BuildContext context) {
@@ -906,7 +929,7 @@ class _ScannerTabState extends State<ScannerTab> {
                             Palette.loss),
                         _LevelPill('Target', s.target.toStringAsFixed(2),
                             Palette.accent),
-                        _LevelPill('Conf', '${s.confidence.toStringAsFixed(0)}%',
+                        _LevelPill('Vol / 5d', '${s.confidence.toStringAsFixed(2)}x',
                             Palette.notice),
                       ],
                     ),
@@ -1486,7 +1509,6 @@ class SettingsTab extends StatefulWidget {
 
 class _SettingsTabState extends State<SettingsTab> {
   late TextEditingController _proxyCtrl;
-  late TextEditingController _cppCtrl;
   late TextEditingController _tokenCtrl;
   late TextEditingController _equityCtrl;
   late TextEditingController _riskCtrl;
@@ -1496,7 +1518,6 @@ class _SettingsTabState extends State<SettingsTab> {
   void initState() {
     super.initState();
     _proxyCtrl = TextEditingController(text: widget.settings.proxyUrl);
-    _cppCtrl = TextEditingController(text: widget.settings.cppEngineUrl);
     _tokenCtrl = TextEditingController(text: widget.settings.apiToken);
     _equityCtrl = TextEditingController(
         text: widget.settings.accountEquity.toString());
@@ -1508,7 +1529,6 @@ class _SettingsTabState extends State<SettingsTab> {
   @override
   void dispose() {
     _proxyCtrl.dispose();
-    _cppCtrl.dispose();
     _tokenCtrl.dispose();
     _equityCtrl.dispose();
     _riskCtrl.dispose();
@@ -1525,25 +1545,19 @@ class _SettingsTabState extends State<SettingsTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'Backend & Engine Endpoints',
+                'Python engine and Gemini',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
               const Text(
-                'Use your PC LAN IP (not localhost) when running on a physical phone.',
+                'Use your trusted HTTPS server on mobile. EGX works independently. Never enter a Gemini key here.',
                 style: TextStyle(fontSize: 12, color: Palette.muted),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _proxyCtrl,
                 decoration: const InputDecoration(
-                    labelText: 'Python Proxy URL (:8000)'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _cppCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'C++17 Engine URL (:8080)'),
+                    labelText: 'Python server URL'),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -1597,7 +1611,6 @@ class _SettingsTabState extends State<SettingsTab> {
                   }
                   widget.onSaved(AppSettings(
                     proxyUrl: _proxyCtrl.text.trim(),
-                    cppEngineUrl: _cppCtrl.text.trim(),
                     apiToken: _tokenCtrl.text.trim(),
                     accountEquity:
                         double.parse(_equityCtrl.text),

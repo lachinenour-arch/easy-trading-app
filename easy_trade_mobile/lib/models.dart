@@ -1,14 +1,12 @@
 class AppSettings {
   final String proxyUrl;
-  final String cppEngineUrl;
   final String apiToken;
   final double accountEquity;
   final double defaultRiskPct;
   final bool traderPlanWaived;
 
   const AppSettings({
-    this.proxyUrl = 'http://192.168.1.100:8000',
-    this.cppEngineUrl = 'http://192.168.1.100:8080',
+    this.proxyUrl = '',
     this.apiToken = '',
     this.accountEquity = 50000.0,
     this.defaultRiskPct = 1.5,
@@ -17,7 +15,6 @@ class AppSettings {
 
   AppSettings copyWith({
     String? proxyUrl,
-    String? cppEngineUrl,
     String? apiToken,
     double? accountEquity,
     double? defaultRiskPct,
@@ -25,7 +22,6 @@ class AppSettings {
   }) {
     return AppSettings(
       proxyUrl: proxyUrl ?? this.proxyUrl,
-      cppEngineUrl: cppEngineUrl ?? this.cppEngineUrl,
       apiToken: apiToken ?? this.apiToken,
       accountEquity: accountEquity ?? this.accountEquity,
       defaultRiskPct: defaultRiskPct ?? this.defaultRiskPct,
@@ -125,7 +121,7 @@ class ScannerSetup {
         entry: (json['entry'] as num?)?.toDouble() ?? 0.0,
         stopLoss: (json['stopLoss'] as num?)?.toDouble() ?? 0.0,
         target: (json['target'] as num?)?.toDouble() ?? 0.0,
-        confidence: (json['confidence'] as num?)?.toDouble() ?? 0.0,
+        confidence: (json['volumeRatio'] as num?)?.toDouble() ?? 0.0,
         note: (json['note'] ?? '').toString(),
       );
 }
