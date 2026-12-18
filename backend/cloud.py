@@ -11,8 +11,8 @@ import server
 
 app = server.app
 app.user_middleware.clear()  # Same-origin web client. Native apps use bearer auth.
-archive = Path(__file__).with_name("site-1.4.1.zip")
-if hashlib.sha256(archive.read_bytes()).hexdigest() != "3bdd9978b05d2b6463743da56896aee7be4b0003f5673e091e57c9707ffb5f94":
+archive = Path(__file__).with_name("site-1.4.2.zip")
+if hashlib.sha256(archive.read_bytes()).hexdigest() != "aa827f2b3760ff63dc6cc8b291a5b7137a2834bcab5da7b287171dc964990a33":
     raise RuntimeError("Unexpected web release")
 site = TemporaryDirectory()
 with ZipFile(archive) as build:
