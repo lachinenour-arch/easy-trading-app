@@ -3,8 +3,8 @@
   "short_name": "Easy Trade",
   "start_url": ".",
   "display": "standalone",
-  "background_color": "#190019",
-  "theme_color": "#2B124C",
+  "background_color": "#F8F0EA",
+  "theme_color": "#ECA8BB",
   "description": "Easy Trade \u2014 EGX Trading Copilot, Risk Desk & 2026 Fee Calculator",
   "orientation": "any",
   "icons": [

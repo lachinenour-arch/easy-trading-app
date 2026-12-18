@@ -1,7 +1,7 @@
 name: easy_trade
 description: Easy Trade — Institutional-grade EGX trading copilot, risk desk, and 2026 fee calculator.
 publish_to: 'none'
-version: 1.4.1+8
+version: 1.4.2+9
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -30,14 +30,14 @@ flutter_launcher_icons:
   android: true
   ios: true
   image_path: "assets/icon/icon.png"
-  adaptive_icon_background: "#190019"
+  adaptive_icon_background: "#F8F0EA"
   adaptive_icon_foreground_inset: 23
   adaptive_icon_foreground: "assets/icon/icon.png"
   web:
     generate: true
     image_path: "assets/icon/icon.png"
-    background_color: "#190019"
-    theme_color: "#2B124C"
+    background_color: "#F8F0EA"
+    theme_color: "#ECA8BB"
 
 flutter:
   uses-material-design: true

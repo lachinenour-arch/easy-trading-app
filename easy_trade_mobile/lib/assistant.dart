@@ -53,7 +53,7 @@ class _AssistantPanelState extends State<AssistantPanel> with AutomaticKeepAlive
     super.build(context);
     final accent=Theme.of(context).colorScheme.primary;
     return DecoratedBox(decoration:BoxDecoration(
-      gradient:const LinearGradient(colors:[Palette.surfaceAlt,Palette.surface],begin:Alignment.topLeft,end:Alignment.bottomRight),
+      gradient:const LinearGradient(colors:[Palette.pink,Palette.surfaceAlt,Palette.surface],begin:Alignment.topLeft,end:Alignment.bottomRight),
       borderRadius:BorderRadius.circular(22)),
       child:Padding(padding:const EdgeInsets.all(16),child:Column(
         crossAxisAlignment:CrossAxisAlignment.stretch,children:[

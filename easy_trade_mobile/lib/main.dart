@@ -28,10 +28,10 @@ class EasyTradeApp extends StatelessWidget {
       title: 'Easy Trade',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        brightness: Brightness.dark,
+        brightness: Brightness.light,
         useMaterial3: true,
         scaffoldBackgroundColor: Palette.bg,
-        colorScheme: const ColorScheme.dark(
+        colorScheme: const ColorScheme.light(
           primary: Palette.accent,
           onPrimary: Palette.bg,
           primaryContainer: Palette.surfaceAlt, onPrimaryContainer: Palette.text,
@@ -60,7 +60,7 @@ class EasyTradeApp extends StatelessWidget {
         ),
         navigationBarTheme: NavigationBarThemeData(
           backgroundColor: Palette.surface,
-          indicatorColor: const Color(0xFF522B5B),
+          indicatorColor: Palette.pink,
           labelTextStyle: WidgetStateProperty.resolveWith((states) {
             final selected = states.contains(WidgetState.selected);
             return TextStyle(
@@ -81,11 +81,11 @@ class EasyTradeApp extends StatelessWidget {
           fillColor: Palette.surfaceAlt,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Palette.rose),
+            borderSide: const BorderSide(color: Palette.mauve),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Palette.rose),
+            borderSide: const BorderSide(color: Palette.mauve),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
@@ -183,7 +183,7 @@ class _HomeShellState extends State<HomeShell> {
     } finally {
       if(mounted&&version==_syncVersion){
         setState(()=>_syncing=false);
-        if(!silent)_toast(_prices.isNotEmpty?_scanStatus:_index==1?'Refreshing delayed EGX screener':_index==0?'Showing purchase costs. Live quotes unavailable.':'Python feed unavailable');
+        if(!silent)_toast(_prices.isNotEmpty?_scanStatus:_index==1?'Refreshing delayed EGX screener':_index==0?'Showing purchase costs. Live quotes unavailable.':ok ? 'Server connected. EGX prices unavailable.' : 'Connection failed. Check the server URL and app token.');
       }
     }
   }
@@ -261,7 +261,7 @@ class _HomeShellState extends State<HomeShell> {
           await EasyTradeApi.saveSettings(updated);
           if (!mounted) return;
           setState(() { _settings = updated; _prices={}; _setups=[]; });
-          _toast('Settings saved');
+          // Report the connection result after the health check.
           await _syncRemote(silent: false);
         },
       ),
@@ -272,6 +272,9 @@ class _HomeShellState extends State<HomeShell> {
     final wide = MediaQuery.sizeOf(context).width >= 880;
     return Scaffold(
       appBar: AppBar(
+        flexibleSpace: const DecoratedBox(decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [Palette.pink, Palette.cream], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        )),
         title: Row(
           children: [
             ClipRRect(
@@ -303,8 +306,8 @@ class _HomeShellState extends State<HomeShell> {
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   color: _engineOnline
-                      ? const Color(0xFF2B124C)
-                      : const Color(0xFF522B5B),
+                      ? Palette.surface
+                      : Palette.surfaceAlt,
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
                     color: _engineOnline ? Palette.accent : Palette.notice,
@@ -324,7 +327,7 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      _syncing ? 'SYNCING' : _engineOnline ? 'PYTHON' : 'NO SERVER',
+                      _syncing ? 'SYNCING' : _engineOnline ? 'CONNECTED' : 'NO SERVER',
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
@@ -344,7 +347,7 @@ class _HomeShellState extends State<HomeShell> {
           scrollable: true, extended: true, selectedIndex: _index,
           onDestinationSelected: (i) {setState(() => _index = i);if(i<2)_syncRemote(silent:true);},
           backgroundColor: Palette.surface,
-          indicatorColor: Palette.surfaceAlt,
+          indicatorColor: Palette.pink,
           selectedIconTheme: const IconThemeData(color: Palette.text),
           unselectedIconTheme: const IconThemeData(color: Palette.rose),
           destinations: const [
@@ -660,9 +663,9 @@ class DeskTab extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
-                color: const Color(0xFF190019),
+                color: Palette.bg,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFF854F6C)),
+                border: Border.all(color: Palette.border),
               ),
               child: const Row(
                 children: [
@@ -830,7 +833,7 @@ class _ScannerTabState extends State<ScannerTab> {
                     label: Text(f),
                     selected: active,
                     onSelected: (_) => setState(() => _filter = f),
-                    selectedColor: const Color(0xFF522B5B),
+                    selectedColor: Palette.surfaceAlt,
                     labelStyle: TextStyle(
                       color: active ? Palette.accent : Palette.muted,
                       fontWeight: FontWeight.w600,
@@ -867,7 +870,7 @@ class _ScannerTabState extends State<ScannerTab> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 7, vertical: 2),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF522B5B),
+                            color: Palette.surfaceAlt,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -1523,7 +1526,7 @@ class _SettingsTabState extends State<SettingsTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'Python engine and Gemini',
+                'Server and Gemini',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
@@ -1542,7 +1545,7 @@ class _SettingsTabState extends State<SettingsTab> {
                 controller: _tokenCtrl,
                 obscureText: true,
                 decoration:
-                    const InputDecoration(labelText: 'API Token (optional)'),
+                    const InputDecoration(labelText: 'API Token (required for cloud)'),
               ),
               const SizedBox(height: 16),
               const Text(

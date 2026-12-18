@@ -19,7 +19,7 @@ class _MarketState extends State<EgyptMarket> {
   }
   Future<void> start() async {
     await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
-    await controller.setBackgroundColor(const Color(0xff190019));
+    await controller.setBackgroundColor(const Color(0xfff8f0ea));
     await controller.setNavigationDelegate(NavigationDelegate(onNavigationRequest:(req) async {
       if (!req.isMainFrame || req.url.startsWith('data:') || req.url=='about:blank' ||
           req.url=='https://easytrade.invalid/') return NavigationDecision.navigate;

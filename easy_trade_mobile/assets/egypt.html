@@ -1,14 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Easy Trade · Egyptian Exchange</title>
 <style>
-*{box-sizing:border-box}body{background:#190019;color:#fbe4d8;font:14px system-ui;margin:0;padding:14px;color-scheme:dark}main{max-width:1250px;margin:auto}
+*{box-sizing:border-box}body{background:#F8F0EA;color:#561d46;font:14px system-ui;margin:0;padding:14px;color-scheme:light}main{max-width:1250px;margin:auto}
 header,form,nav,.line,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header,.line{justify-content:space-between}
-h1{font-size:22px;margin:0;letter-spacing:-.7px}small,p,a{color:#dfb6b2}p{font-size:12px;margin:7px 0 12px}small{font-size:12px}a{padding:6px 0;text-underline-offset:3px}
-button,input,select{background:#2b124c;color:inherit;border:1px solid #854f6c;border-radius:10px;font:inherit;padding:10px;min-height:42px}button{cursor:pointer}button:hover,button[aria-pressed=true],.go{background:#dfb6b2;color:#190019}input{flex:1;width:100px;min-width:80px;text-transform:uppercase}input::placeholder{text-transform:none}
+h1{font-size:22px;margin:0;letter-spacing:-.7px}small,p,a{color:#561d46}p{font-size:12px;margin:7px 0 12px}small{font-size:12px}a{padding:6px 0;text-underline-offset:3px}
+button,input,select{background:#fffbf8;color:inherit;border:1px solid #ae6a97;border-radius:10px;font:inherit;padding:10px;min-height:42px}button{cursor:pointer}button:hover,button[aria-pressed=true],.go{background:#eca8bb;color:#561d46}input{flex:1;width:100px;min-width:80px;text-transform:uppercase}input::placeholder{text-transform:none}
 nav{margin:12px 0}nav button{flex:1;font-weight:600;padding:9px 4px}#favorites{display:flex;overflow:auto;gap:7px;margin:10px 0}#favorites button{white-space:nowrap;font-size:12px;padding:6px 12px;min-height:36px}
-#pane{height:clamp(445px,66vh,850px);margin:8px 0 14px;background:#131722;border:1px solid #522b5b;border-radius:12px;overflow:hidden}
+#pane{height:clamp(445px,66vh,850px);margin:8px 0 14px;background:#f8f0ea;border:1px solid #ae6a97;border-radius:12px;overflow:hidden}
 .tradingview-widget-container{height:100%;width:100%}.tradingview-widget-container__widget{height:calc(100% - 32px);width:100%}.tradingview-widget-copyright{font-size:12px;padding:6px 10px}
-footer{gap:16px;font-size:13px}#msg{color:#fbe4d8;line-height:1.5}#msg:empty{display:none}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #fbe4d8}
+footer{gap:16px;font-size:13px}#msg{color:#561d46;line-height:1.5}#msg:empty{display:none}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #561d46}
 body.scan header,body.scan form,body.scan #favorites,body.scan nav,body.scan .line,body.scan main>p:first-of-type{display:none}
 body.scan main{padding:4px}body.scan #pane{height:calc(100dvh - 22px);min-height:320px;margin-top:2px}
 </style></head><body><main>
@@ -44,10 +44,10 @@ el('period').hidden=tab!=='chart';
 el('direct').href='https://www.tradingview.com/symbols/EGX-'+sym+'/';
 const symbol='EGX:'+sym;
 let [widget,title,options]={
-chart:['advanced-chart',symbol,{autosize:true,symbol,interval:el('period').value,timezone:'Africa/Cairo',theme:'dark',style:'1',hide_side_toolbar:innerWidth<650,allow_symbol_change:false,withdateranges:true,studies:['STD;Volume']}],
-stocks:['screener','Egypt · Stocks',{width:'100%',height:'100%',defaultColumn:'overview',defaultScreen:'general',market:'egypt',showToolbar:true,colorTheme:'dark'}],
-news:['timeline',sym+' · Headlines',{feedMode:'symbol',symbol,colorTheme:'dark',isTransparent:false,displayMode:'regular',width:'100%',height:'100%'}],
-list:['market-overview','Saved symbols',{colorTheme:'dark',dateRange:'1M',showChart:true,showSymbolLogo:true,width:'100%',height:'100%',tabs:[{title:'Egypt',symbols:favorites.map(s=>({s:'EGX:'+s,d:s}))}]}]
+chart:['advanced-chart',symbol,{autosize:true,symbol,interval:el('period').value,timezone:'Africa/Cairo',theme:'light',style:'1',hide_side_toolbar:innerWidth<650,allow_symbol_change:false,withdateranges:true,studies:['STD;Volume']}],
+stocks:['screener','Egypt · Stocks',{width:'100%',height:'100%',defaultColumn:'overview',defaultScreen:'general',market:'egypt',showToolbar:true,colorTheme:'light'}],
+news:['timeline',sym+' · Headlines',{feedMode:'symbol',symbol,colorTheme:'light',isTransparent:false,displayMode:'regular',width:'100%',height:'100%'}],
+list:['market-overview','Saved symbols',{colorTheme:'light',dateRange:'1M',showChart:true,showSymbolLogo:true,width:'100%',height:'100%',tabs:[{title:'Egypt',symbols:favorites.map(s=>({s:'EGX:'+s,d:s}))}]}]
 }[tab];
 el('title').textContent=title;
 let pane=el('pane');pane.replaceChildren();
